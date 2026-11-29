@@ -123,12 +123,6 @@ body,
   padding: 16px;
 }
 
-.tt-day-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
 .tt-label {
   font-size: 12px;
   font-weight: 600;
@@ -137,33 +131,45 @@ body,
   color: var(--ink-faint);
 }
 
-.tt-date-heading {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--ink);
+.tt-masthead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px 4px;
+  text-align: center;
 }
 
-.tt-sixam-row {
-  display: flex;
+.tt-masthead-date {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--ink-muted);
+}
+
+.tt-masthead-sixam {
+  display: inline-flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
+  justify-content: center;
+  gap: 8px;
 }
 
 .tt-sixam-caption {
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
   color: var(--ink-muted);
+}
+
+.tt-sixam-sep {
+  font-size: 18px;
+  color: var(--border-strong);
 }
 
 .tt-sixam-clock {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ink);

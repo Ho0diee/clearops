@@ -3,7 +3,7 @@ import { Play, Square } from 'lucide-react';
 import type { ActiveSession, TimeEntry } from '../types/tracker';
 import { findTaskUmbrellaSuggestions } from '../utils/taskSuggestions';
 import {
-  formatFullDate,
+  formatCleanDate,
   formatHms,
   get6AmMsForDate,
   getLocalDateIso,
@@ -48,7 +48,7 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   }, [categories, idleCategory]);
 
   const todayIso = getLocalDateIso(nowMs);
-  const fullDateLabel = formatFullDate(todayIso);
+  const dateLabel = formatCleanDate(todayIso);
   const sixAmMs = get6AmMsForDate(nowMs);
   const sinceSixAmDiff = nowMs - sixAmMs;
   const isBeforeSixAm = sinceSixAmDiff < 0;
@@ -145,15 +145,18 @@ export const TrackPage: React.FC<TrackPageProps> = ({
 
   return (
     <div className="tt-page">
-      <section className="tt-card tt-day-card" aria-label="Date and 6 AM clock">
-        <h1 className="tt-date-heading">{fullDateLabel}</h1>
-        <div className="tt-sixam-row">
+      <header className="tt-masthead" aria-label="Date and 6 AM clock">
+        <div className="tt-masthead-date">{dateLabel}</div>
+        <div className="tt-masthead-sixam">
           <span className="tt-sixam-caption">
             {isBeforeSixAm ? 'Until 6:00 AM' : 'Since 6:00 AM'}
           </span>
+          <span className="tt-sixam-sep" aria-hidden="true">
+            ·
+          </span>
           <span className="tt-sixam-clock">{sinceSixAmFormatted}</span>
         </div>
-      </section>
+      </header>
 
       <section
         className={`tt-card tt-timer-card ${

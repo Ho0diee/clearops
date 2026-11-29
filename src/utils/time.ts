@@ -61,6 +61,16 @@ export function formatFullDate(isoDate: string): string {
   }).format(dt);
 }
 
+export function formatCleanDate(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  }).format(dt);
+}
+
 export function formatShortDateHeader(isoDate: string): string {
   const [y, m, d] = isoDate.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
