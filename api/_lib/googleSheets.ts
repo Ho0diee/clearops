@@ -257,13 +257,62 @@ export async function fetchCategoriesViaSheetsApi(params: {
   return cleanCategoryValues(rawColumnA);
 }
 
+export interface SheetGoalRow {
+  text: string;
+  done: boolean;
+  repeat: string;
+}
+
+export function buildDaySheetMatrix(
+  entryRows: string[][],
+  goalRows: SheetGoalRow[] = [],
+): string[][] {
+  const header = [
+    'Start Time',
+    'End Time',
+    'Duration',
+    'Category',
+    'Subcategory',
+    'Notes',
+    '',
+    'Day Goal',
+    'Done',
+    'Repeat',
+  ];
+
+  const maxLen = Math.max(entryRows.length, goalRows.length);
+  const matrix: string[][] = [header];
+
+  for (let i = 0; i < maxLen; i += 1) {
+    const entry = entryRows[i];
+    const goal = goalRows[i];
+    const left = entry
+      ? [
+          String(entry[0] ?? ''),
+          String(entry[1] ?? ''),
+          String(entry[2] ?? ''),
+          String(entry[3] ?? ''),
+          String(entry[4] ?? ''),
+          String(entry[5] ?? ''),
+        ]
+      : ['', '', '', '', '', ''];
+    const right = goal
+      ? [String(goal.text ?? ''), goal.done ? 'Yes' : 'No', String(goal.repeat ?? '')]
+      : ['', '', ''];
+    matrix.push([...left, '', ...right]);
+  }
+
+  return matrix;
+}
+
 export async function syncDayTabToGoogleSheet(params: {
   spreadsheetId: string;
   accessToken: string;
   dateIso: string;
   rows: string[][];
-}): Promise<{ createdTab: boolean; rowCount: number }> {
-  const { spreadsheetId, accessToken, dateIso, rows } = params;
+  goals?: SheetGoalRow[];
+}): Promise<{ createdTab: boolean; rowCount: number; goalCount: number }> {
+  const { spreadsheetId, accessToken, dateIso, rows, goals = [] } = params;
 
   const metaResp = await fetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
@@ -344,7 +393,7 @@ export async function syncDayTabToGoogleSheet(params: {
                       startRowIndex: 0,
                       endRowIndex: 1,
                       startColumnIndex: 0,
-                      endColumnIndex: 5,
+                      endColumnIndex: 10,
                     },
                     cell: {
                       userEnteredFormat: {
@@ -362,7 +411,7 @@ export async function syncDayTabToGoogleSheet(params: {
     }
   }
 
-  const quotedRange = `${escapeA1SheetTitle(dateIso)}!A:E`;
+  const quotedRange = `${escapeA1SheetTitle(dateIso)}!A:J`;
   await fetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
       spreadsheetId
@@ -377,11 +426,8 @@ export async function syncDayTabToGoogleSheet(params: {
     }
   );
 
-  const values = [
-    ['Start Time', 'End Time', 'Category', 'Exact Task', 'Notes'],
-    ...rows,
-  ];
-  const writeRange = `${escapeA1SheetTitle(dateIso)}!A1:E${values.length}`;
+  const values = buildDaySheetMatrix(rows, goals);
+  const writeRange = `${escapeA1SheetTitle(dateIso)}!A1:J${values.length}`;
 
   const writeResp = await fetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
@@ -409,5 +455,6 @@ export async function syncDayTabToGoogleSheet(params: {
   return {
     createdTab,
     rowCount: rows.length,
+    goalCount: goals.length,
   };
 }

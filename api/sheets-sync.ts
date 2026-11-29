@@ -8,14 +8,22 @@ import {
   getGoogleAccessToken,
   loadGoogleAuthState,
   syncDayTabToGoogleSheet,
+  type SheetGoalRow,
 } from './_lib/googleSheets.js';
 
 interface SheetRowInput {
   startTime: string;
   endTime: string;
+  duration?: string;
   category: string;
   task: string;
   notes: string;
+}
+
+interface SheetGoalInput {
+  text?: string;
+  done?: boolean;
+  repeat?: string;
 }
 
 function corsHeaders(request: Request): Record<string, string> {
@@ -64,6 +72,7 @@ export async function POST(request: Request): Promise<Response> {
     const body = (await request.json()) as {
       date?: string;
       entries?: SheetRowInput[];
+      goals?: SheetGoalInput[];
       dataSheetUrl?: string;
     };
 
@@ -95,10 +104,21 @@ export async function POST(request: Request): Promise<Response> {
       ? body.entries.map((entry) => [
           String(entry.startTime || ''),
           String(entry.endTime || ''),
+          String(entry.duration || ''),
           String(entry.category || ''),
           String(entry.task || ''),
           String(entry.notes || ''),
         ])
+      : [];
+
+    const goals: SheetGoalRow[] = Array.isArray(body.goals)
+      ? body.goals
+          .filter((g) => g && typeof g.text === 'string' && g.text.trim().length > 0)
+          .map((g) => ({
+            text: String(g.text || '').trim(),
+            done: Boolean(g.done),
+            repeat: String(g.repeat || ''),
+          }))
       : [];
 
     const result = await syncDayTabToGoogleSheet({
@@ -106,6 +126,7 @@ export async function POST(request: Request): Promise<Response> {
       accessToken,
       dateIso,
       rows,
+      goals,
     });
 
     return Response.json(
@@ -114,6 +135,7 @@ export async function POST(request: Request): Promise<Response> {
         date: dateIso,
         createdTab: result.createdTab,
         rowCount: result.rowCount,
+        goalCount: result.goalCount,
       },
       { status: 200, headers }
     );

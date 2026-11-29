@@ -13,9 +13,24 @@ import {
   type TrackerState,
 } from '../types/tracker.js';
 import { applyGoalRecurrenceToMap, makeGoalId } from '../utils/goalRecurrence.js';
-import { formatShortTime, getLocalDateIso } from '../utils/time.js';
+import {
+  formatDurationBrief,
+  formatShortTime,
+  getLocalDateIso,
+} from '../utils/time.js';
 
 const STORAGE_KEY = 'timetrack_state_v1';
+const WEEKDAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+function formatGoalRepeatForSheet(rec: GoalRecurrence | undefined): string {
+  if (!rec || rec.kind === 'none') return '';
+  if (rec.kind === 'daily-until-sunday') return 'Every day -> Sun';
+  return [...rec.days]
+    .sort((a, b) => a - b)
+    .map((d) => WEEKDAY_NAMES_SHORT[d] ?? '')
+    .filter(Boolean)
+    .join(', ');
+}
 
 export type SheetSyncStatus = 'idle' | 'syncing' | 'synced' | 'error' | 'needs-auth';
 
@@ -313,6 +328,7 @@ export function useTrackerStore() {
   authRef.current = sheetsAuth;
   const lastCatFetchMsRef = useRef(0);
   const pushTimerRef = useRef<number | null>(null);
+  const sheetSyncTimersRef = useRef<Record<string, number>>({});
 
   const pushToCloud = useCallback(async (snapshot: TrackerState) => {
     try {
@@ -329,6 +345,7 @@ export function useTrackerStore() {
         (data.state.updatedAtMs ?? 0) > stateRef.current.updatedAtMs
       ) {
         const migrated = migrateTrackerState(data.state);
+        stateRef.current = migrated;
         saveLocalState(migrated);
         setState(migrated);
       }
@@ -339,25 +356,25 @@ export function useTrackerStore() {
 
   const updateState = useCallback(
     (updater: (prev: TrackerState) => TrackerState, immediatePush = false) => {
-      setState((prev) => {
-        const next = updater(prev);
-        if (next === prev) return prev;
-        saveLocalState(next);
+      const prev = stateRef.current;
+      const next = updater(prev);
+      if (next === prev) return;
+      stateRef.current = next;
+      saveLocalState(next);
+      setState(next);
 
-        if (pushTimerRef.current !== null) {
-          window.clearTimeout(pushTimerRef.current);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+      if (immediatePush) {
+        void pushToCloud(next);
+      } else {
+        pushTimerRef.current = window.setTimeout(() => {
           pushTimerRef.current = null;
-        }
-        if (immediatePush) {
-          void pushToCloud(next);
-        } else {
-          pushTimerRef.current = window.setTimeout(() => {
-            pushTimerRef.current = null;
-            void pushToCloud(stateRef.current);
-          }, 800);
-        }
-        return next;
-      });
+          void pushToCloud(stateRef.current);
+        }, 800);
+      }
     },
     [pushToCloud]
   );
@@ -441,9 +458,11 @@ export function useTrackerStore() {
     async (
       dateIso: string,
       entriesOverride?: TimeEntry[],
-      dataSheetUrlOverride?: string
+      dataSheetUrlOverride?: string,
+      stateOverride?: TrackerState
     ): Promise<{ ok: boolean; error?: string; createdTab?: boolean; rowCount?: number }> => {
-      const allEntries = entriesOverride ?? stateRef.current.entries;
+      const snap = stateOverride ?? stateRef.current;
+      const allEntries = entriesOverride ?? snap.entries;
       const dayEntries = allEntries
         .filter((e) => e.date === dateIso)
         .sort((a, b) => a.startMs - b.startMs);
@@ -451,9 +470,28 @@ export function useTrackerStore() {
       const rows = dayEntries.map((e) => ({
         startTime: formatShortTime(e.startMs),
         endTime: formatShortTime(e.endMs),
+        duration: formatDurationBrief(Math.max(0, e.endMs - e.startMs)),
         category: e.category,
         task: e.task || '',
         notes: e.notes || '',
+      }));
+
+      const todayIso = getLocalDateIso();
+      if (dateIso === todayIso && snap.active.mode === 'running') {
+        rows.push({
+          startTime: formatShortTime(snap.active.startedAtMs),
+          endTime: 'Live',
+          duration: 'In progress',
+          category: snap.active.category,
+          task: snap.active.task || '',
+          notes: snap.active.notes || '',
+        });
+      }
+
+      const goals = (snap.dayGoals[dateIso] || []).map((g) => ({
+        text: g.text,
+        done: g.done,
+        repeat: formatGoalRepeatForSheet(g.recurrence),
       }));
 
       setSheetSyncStatus('syncing');
@@ -465,9 +503,10 @@ export function useTrackerStore() {
           body: JSON.stringify({
             date: dateIso,
             entries: rows,
+            goals,
             dataSheetUrl: (
               dataSheetUrlOverride ??
-              stateRef.current.dataSheetUrl ??
+              snap.dataSheetUrl ??
               DEFAULT_DATA_SHEET_URL
             ).trim(),
           }),
@@ -509,8 +548,29 @@ export function useTrackerStore() {
     []
   );
 
+  const scheduleSheetSync = useCallback(
+    (dateIso: string, delayMs = 0) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      if (!authRef.current.connected) return;
+      const existingTimer = sheetSyncTimersRef.current[dateIso];
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer);
+        delete sheetSyncTimersRef.current[dateIso];
+      }
+      if (delayMs <= 0) {
+        void syncDateToDataSheet(dateIso);
+        return;
+      }
+      sheetSyncTimersRef.current[dateIso] = window.setTimeout(() => {
+        delete sheetSyncTimersRef.current[dateIso];
+        void syncDateToDataSheet(dateIso);
+      }, delayMs);
+    },
+    [syncDateToDataSheet]
+  );
+
   // Boot: check URL OAuth flags, load remote timelog, check Google Sheets auth status,
-  // pull latest categories consistently, and sync today if just connected.
+  // pull latest categories consistently, and sync today (or all pending dates if just connected).
   useEffect(() => {
     let cancelled = false;
 
@@ -540,6 +600,7 @@ export function useTrackerStore() {
           if (!cancelled && data.ok && data.state) {
             const migratedRemote = migrateTrackerState(data.state);
             if (migratedRemote.updatedAtMs > stateRef.current.updatedAtMs) {
+              stateRef.current = migratedRemote;
               saveLocalState(migratedRemote);
               setState(migratedRemote);
             } else if (stateRef.current.updatedAtMs > migratedRemote.updatedAtMs) {
@@ -566,11 +627,12 @@ export function useTrackerStore() {
           };
           if (!cancelled && authData.ok) {
             isConnected = Boolean(authData.connected);
-            setSheetsAuth({
+            authRef.current = {
               connected: isConnected,
               email: authData.email ?? null,
               hasClientCreds: authData.hasClientCreds ?? true,
-            });
+            };
+            setSheetsAuth(authRef.current);
             if (!isConnected) {
               setSheetSyncStatus('needs-auth');
             }
@@ -587,10 +649,29 @@ export function useTrackerStore() {
         silentAuthError: true,
       });
 
-      // 4. If user just completed OAuth or already has entries today while connected, ensure today's tab is synced
+      // 4. Sync today's data (and backfill all dates with entries/goals if just connected)
+      const snap = stateRef.current;
       const today = getLocalDateIso();
-      if (!cancelled && isConnected && (justConnected || stateRef.current.entries.some((e) => e.date === today))) {
-        await syncDateToDataSheet(today, stateRef.current.entries);
+      if (!cancelled && isConnected) {
+        if (justConnected) {
+          const allDates = new Set<string>([
+            ...snap.entries.map((e) => e.date),
+            ...Object.keys(snap.dayGoals),
+          ]);
+          if (snap.active.mode === 'running') {
+            allDates.add(today);
+          }
+          for (const d of Array.from(allDates).sort()) {
+            if (cancelled) break;
+            await syncDateToDataSheet(d, snap.entries, snap.dataSheetUrl, snap);
+          }
+        } else if (
+          snap.entries.some((e) => e.date === today) ||
+          (snap.dayGoals[today]?.length ?? 0) > 0 ||
+          snap.active.mode === 'running'
+        ) {
+          await syncDateToDataSheet(today, snap.entries, snap.dataSheetUrl, snap);
+        }
       }
     };
 
@@ -600,6 +681,10 @@ export function useTrackerStore() {
       if (pushTimerRef.current !== null) {
         window.clearTimeout(pushTimerRef.current);
       }
+      for (const id of Object.values(sheetSyncTimersRef.current)) {
+        window.clearTimeout(id);
+      }
+      sheetSyncTimersRef.current = {};
     };
   }, [pushToCloud, refreshCategories, syncDateToDataSheet]);
 
@@ -631,8 +716,9 @@ export function useTrackerStore() {
         (prev) => startTimerTransition(prev, { category, task, notes }),
         true
       );
+      scheduleSheetSync(getLocalDateIso(), 0);
     },
-    [updateState]
+    [scheduleSheetSync, updateState]
   );
 
   const stopTimer = useCallback(() => {
@@ -640,6 +726,7 @@ export function useTrackerStore() {
     const { nextState, addedEntries } = stopTimerTransition(stateRef.current, nowMs);
     if (nextState === stateRef.current) return;
 
+    stateRef.current = nextState;
     saveLocalState(nextState);
     setState(nextState);
     if (pushTimerRef.current !== null) {
@@ -648,19 +735,22 @@ export function useTrackerStore() {
     }
     void pushToCloud(nextState);
 
-    if (authRef.current.connected && addedEntries.length > 0) {
-      const affectedDates = Array.from(new Set(addedEntries.map((e) => e.date)));
+    if (authRef.current.connected) {
+      const affectedDates = new Set<string>(addedEntries.map((e) => e.date));
+      affectedDates.add(getLocalDateIso(nowMs));
       for (const d of affectedDates) {
-        void syncDateToDataSheet(d, nextState.entries, nextState.dataSheetUrl);
+        scheduleSheetSync(d, 0);
       }
     }
-  }, [pushToCloud, syncDateToDataSheet]);
+  }, [pushToCloud, scheduleSheetSync]);
 
   const updateActiveFields = useCallback(
     (patch: { category?: string; task?: string; notes?: string }) => {
       const nowMs = Date.now();
+      let wasRunning = false;
       updateState((prev) => {
         if (prev.active.mode === 'running') {
+          wasRunning = true;
           return {
             ...prev,
             active: {
@@ -686,8 +776,11 @@ export function useTrackerStore() {
         }
         return prev;
       });
+      if (wasRunning) {
+        scheduleSheetSync(getLocalDateIso(nowMs), 350);
+      }
     },
-    [updateState]
+    [scheduleSheetSync, updateState]
   );
 
   const resetNegativeToIdle = useCallback(() => {
@@ -721,15 +814,16 @@ export function useTrackerStore() {
         entries: nextEntries,
         updatedAtMs: nowMs,
       };
+      stateRef.current = nextState;
       saveLocalState(nextState);
       setState(nextState);
       void pushToCloud(nextState);
 
-      if (authRef.current.connected && target) {
-        void syncDateToDataSheet(target.date, nextEntries, nextState.dataSheetUrl);
+      if (target) {
+        scheduleSheetSync(target.date, 0);
       }
     },
-    [pushToCloud, syncDateToDataSheet]
+    [pushToCloud, scheduleSheetSync]
   );
 
   const deleteEntry = useCallback(
@@ -742,15 +836,16 @@ export function useTrackerStore() {
         entries: nextEntries,
         updatedAtMs: nowMs,
       };
+      stateRef.current = nextState;
       saveLocalState(nextState);
       setState(nextState);
       void pushToCloud(nextState);
 
-      if (authRef.current.connected && target) {
-        void syncDateToDataSheet(target.date, nextEntries, nextState.dataSheetUrl);
+      if (target) {
+        scheduleSheetSync(target.date, 0);
       }
     },
-    [pushToCloud, syncDateToDataSheet]
+    [pushToCloud, scheduleSheetSync]
   );
 
   const setMorningNote = useCallback(
@@ -795,8 +890,9 @@ export function useTrackerStore() {
         },
         true
       );
+      scheduleSheetSync(dateIso, 0);
     },
-    [updateState]
+    [scheduleSheetSync, updateState]
   );
 
   const toggleDayGoal = useCallback(
@@ -819,8 +915,9 @@ export function useTrackerStore() {
         },
         true
       );
+      scheduleSheetSync(dateIso, 0);
     },
-    [updateState]
+    [scheduleSheetSync, updateState]
   );
 
   const updateDayGoalText = useCallback(
@@ -845,8 +942,9 @@ export function useTrackerStore() {
         },
         true
       );
+      scheduleSheetSync(dateIso, 0);
     },
-    [updateState]
+    [scheduleSheetSync, updateState]
   );
 
   const deleteDayGoal = useCallback(
@@ -872,30 +970,43 @@ export function useTrackerStore() {
         },
         true
       );
+      scheduleSheetSync(dateIso, 0);
     },
-    [updateState]
+    [scheduleSheetSync, updateState]
   );
 
   const setDayGoalRecurrence = useCallback(
     (dateIso: string, goalId: string, recurrence: GoalRecurrence) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      const prevGoals = stateRef.current.dayGoals;
       const nowMs = Date.now();
+      const nextGoals = applyGoalRecurrenceToMap(
+        prevGoals,
+        dateIso,
+        goalId,
+        recurrence,
+        nowMs
+      );
       updateState(
         (prev) => ({
           ...prev,
-          dayGoals: applyGoalRecurrenceToMap(
-            prev.dayGoals,
-            dateIso,
-            goalId,
-            recurrence,
-            nowMs
-          ),
+          dayGoals: nextGoals,
           updatedAtMs: nowMs,
         }),
         true
       );
+
+      const allDateKeys = new Set([
+        ...Object.keys(prevGoals),
+        ...Object.keys(nextGoals),
+      ]);
+      for (const d of allDateKeys) {
+        if (d === dateIso || prevGoals[d] !== nextGoals[d]) {
+          scheduleSheetSync(d, 0);
+        }
+      }
     },
-    [updateState]
+    [scheduleSheetSync, updateState]
   );
 
   const updateMorningReminders = useCallback(
