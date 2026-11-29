@@ -31,6 +31,7 @@ import {
 } from '../utils/time';
 
 export type MorningDayOffset = 'yesterday' | 'today' | 'tomorrow';
+type ComposerMode = 'none' | 'draft' | 'add';
 
 interface MorningNotesPageProps {
   initialDay?: MorningDayOffset;
@@ -88,6 +89,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     return new Date().getHours() >= 18 ? addDaysIso(todayIso, 1) : todayIso;
   });
 
+  const [composerMode, setComposerMode] = useState<ComposerMode>('none');
   const [newGoalInput, setNewGoalInput] = useState('');
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [editingGoalText, setEditingGoalText] = useState('');
@@ -131,6 +133,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const goalsForDay = dayGoals[selectedDate] || [];
   const doneCount = goalsForDay.filter((g) => g.done).length;
   const noteText = morningNotes[selectedDate] ?? '';
+  const hasDraftText = noteText.trim().length > 0;
   const cleanDate = formatCleanDate(selectedDate);
   const canGoForward = selectedDate < nextSundayIso;
   const isPastDay = selectedDate < todayIso;
@@ -145,6 +148,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
 
   const handleSelectDate = (nextIso: string) => {
     setSelectedDate(nextIso);
+    setComposerMode('none');
     setOpenRepeatGoalId(null);
     setEditingGoalId(null);
     setPolishError(null);
@@ -156,6 +160,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     if (!trimmed) return;
     onAddDayGoals(selectedDate, [trimmed]);
     setNewGoalInput('');
+    setComposerMode('none');
   };
 
   const handleOpenRepeatPicker = (goal: DayGoalItem) => {
@@ -214,6 +219,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       }
       onAddDayGoals(selectedDate, data.bullets);
       onChangeNote(selectedDate, '');
+      setComposerMode('none');
     } catch {
       setPolishError('Network error while polishing notes.');
     } finally {
@@ -302,211 +308,269 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       </div>
 
       <section className="tt-goals-card" aria-label="Goals checklist">
-        <div className="tt-goals-card-head">
-          <span className="tt-goals-card-title">Day Goals</span>
-          {goalsForDay.length > 0 && (
-            <span className="tt-goals-counter">
-              {doneCount}/{goalsForDay.length} done
-            </span>
-          )}
-        </div>
-
-        {goalsForDay.length === 0 ? (
-          <div className="tt-goals-empty">
-            No goals yet — add one below or write rough notes and tap Polish.
+        <div className="tt-goals-main">
+          <div className="tt-goals-card-head">
+            <span className="tt-goals-card-title">Day Goals</span>
+            {goalsForDay.length > 0 && (
+              <span className="tt-goals-counter">
+                {doneCount}/{goalsForDay.length} done
+              </span>
+            )}
           </div>
-        ) : (
-          <div className="tt-goals-list">
-            {goalsForDay.map((goal) => {
-              const badge = formatRecurrenceBadge(goal.recurrence);
-              const isRepeatOpen = openRepeatGoalId === goal.id;
-              const isEditing = editingGoalId === goal.id;
 
-              return (
-                <div
-                  key={goal.id}
-                  className={`tt-goal-item ${goal.done ? 'is-done' : ''}`}
-                >
-                  <div className="tt-goal-row">
-                    <button
-                      type="button"
-                      className={`tt-goal-check ${goal.done ? 'is-checked' : ''}`}
-                      onClick={() => onToggleDayGoal(selectedDate, goal.id)}
-                      aria-label={goal.done ? 'Mark not done' : 'Mark done'}
-                    >
-                      {goal.done && <Check size={13} strokeWidth={3} />}
-                    </button>
+          {goalsForDay.length === 0 ? (
+            <div className="tt-goals-empty">
+              No goals yet — tap <strong>Draft Notes</strong> to jot &amp; polish, or{' '}
+              <strong>Add Goal</strong> directly.
+            </div>
+          ) : (
+            <div className="tt-goals-list">
+              {goalsForDay.map((goal) => {
+                const badge = formatRecurrenceBadge(goal.recurrence);
+                const isRepeatOpen = openRepeatGoalId === goal.id;
+                const isEditing = editingGoalId === goal.id;
 
-                    <div className="tt-goal-content">
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          className="tt-goal-edit-input"
-                          value={editingGoalText}
-                          autoFocus
-                          onChange={(e) => setEditingGoalText(e.target.value)}
-                          onBlur={() => commitInlineEdit(goal.id)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              commitInlineEdit(goal.id);
-                            } else if (e.key === 'Escape') {
-                              setEditingGoalId(null);
-                            }
-                          }}
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          className="tt-goal-text-btn"
-                          onClick={() => startInlineEdit(goal)}
-                        >
-                          <span className="tt-goal-text">{goal.text}</span>
-                        </button>
-                      )}
-                      {badge && <span className="tt-goal-repeat-badge">{badge}</span>}
-                    </div>
-
-                    <div className="tt-goal-actions">
+                return (
+                  <div
+                    key={goal.id}
+                    className={`tt-goal-item ${goal.done ? 'is-done' : ''}`}
+                  >
+                    <div className="tt-goal-row">
                       <button
                         type="button"
-                        className={`tt-goal-icon-btn ${
-                          badge || isRepeatOpen ? 'is-active' : ''
-                        }`}
-                        onClick={() => handleOpenRepeatPicker(goal)}
-                        aria-label="Repeat goal"
+                        className={`tt-goal-check ${goal.done ? 'is-checked' : ''}`}
+                        onClick={() => onToggleDayGoal(selectedDate, goal.id)}
+                        aria-label={goal.done ? 'Mark not done' : 'Mark done'}
                       >
-                        <Repeat size={15} />
+                        {goal.done && <Check size={13} strokeWidth={3} />}
                       </button>
-                      <button
-                        type="button"
-                        className="tt-goal-icon-btn is-danger"
-                        onClick={() => onDeleteDayGoal(selectedDate, goal.id)}
-                        aria-label="Delete goal"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </div>
 
-                  {isRepeatOpen && (
-                    <div className="tt-goal-repeat-panel">
-                      <div className="tt-goal-repeat-quick">
-                        <button
-                          type="button"
-                          className={`tt-goal-preset-btn ${
-                            goal.recurrence?.kind === 'daily-until-sunday' ? 'is-selected' : ''
-                          }`}
-                          onClick={() => {
-                            onSetDayGoalRecurrence(selectedDate, goal.id, {
-                              kind: 'daily-until-sunday',
-                              untilDate: repeatUntilSunday,
-                            });
-                            setOpenRepeatGoalId(null);
-                          }}
-                        >
-                          Every day -&gt; Sun
-                        </button>
-                        {goal.recurrence && goal.recurrence.kind !== 'none' && (
+                      <div className="tt-goal-content">
+                        {isEditing ? (
+                          <input
+                            type="text"
+                            className="tt-goal-edit-input"
+                            value={editingGoalText}
+                            autoFocus
+                            onChange={(e) => setEditingGoalText(e.target.value)}
+                            onBlur={() => commitInlineEdit(goal.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                commitInlineEdit(goal.id);
+                              } else if (e.key === 'Escape') {
+                                setEditingGoalId(null);
+                              }
+                            }}
+                          />
+                        ) : (
                           <button
                             type="button"
-                            className="tt-goal-off-btn"
+                            className="tt-goal-text-btn"
+                            onClick={() => startInlineEdit(goal)}
+                          >
+                            <span className="tt-goal-text">{goal.text}</span>
+                          </button>
+                        )}
+                        {badge && <span className="tt-goal-repeat-badge">{badge}</span>}
+                      </div>
+
+                      <div className="tt-goal-actions">
+                        <button
+                          type="button"
+                          className={`tt-goal-icon-btn ${
+                            badge || isRepeatOpen ? 'is-active' : ''
+                          }`}
+                          onClick={() => handleOpenRepeatPicker(goal)}
+                          aria-label="Repeat goal"
+                        >
+                          <Repeat size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="tt-goal-icon-btn is-danger"
+                          onClick={() => onDeleteDayGoal(selectedDate, goal.id)}
+                          aria-label="Delete goal"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {isRepeatOpen && (
+                      <div className="tt-goal-repeat-panel">
+                        <div className="tt-goal-repeat-quick">
+                          <button
+                            type="button"
+                            className={`tt-goal-preset-btn ${
+                              goal.recurrence?.kind === 'daily-until-sunday'
+                                ? 'is-selected'
+                                : ''
+                            }`}
                             onClick={() => {
                               onSetDayGoalRecurrence(selectedDate, goal.id, {
-                                kind: 'none',
+                                kind: 'daily-until-sunday',
+                                untilDate: repeatUntilSunday,
                               });
                               setOpenRepeatGoalId(null);
                             }}
                           >
-                            Off
+                            Every day -&gt; Sun
                           </button>
-                        )}
-                      </div>
-
-                      <div className="tt-goal-custom-row">
-                        <div className="tt-goal-day-pills">
-                          {WEEKDAY_SHORT.map((lbl, idx) => {
-                            const picked = customRepeatDays.includes(idx);
-                            return (
-                              <button
-                                key={idx}
-                                type="button"
-                                className={`tt-goal-day-pill ${picked ? 'is-picked' : ''}`}
-                                onClick={() => handleToggleCustomDay(idx)}
-                                aria-label={WEEKDAY_LABELS[idx]}
-                              >
-                                {lbl}
-                              </button>
-                            );
-                          })}
+                          {goal.recurrence && goal.recurrence.kind !== 'none' && (
+                            <button
+                              type="button"
+                              className="tt-goal-off-btn"
+                              onClick={() => {
+                                onSetDayGoalRecurrence(selectedDate, goal.id, {
+                                  kind: 'none',
+                                });
+                                setOpenRepeatGoalId(null);
+                              }}
+                            >
+                              Off
+                            </button>
+                          )}
                         </div>
-                        <button
-                          type="button"
-                          className="tt-goal-apply-btn"
-                          disabled={customRepeatDays.length === 0}
-                          onClick={() => {
-                            onSetDayGoalRecurrence(selectedDate, goal.id, {
-                              kind: 'custom-days',
-                              days: customRepeatDays,
-                              untilDate: repeatUntilSunday,
-                            });
-                            setOpenRepeatGoalId(null);
-                          }}
-                        >
-                          Apply
-                        </button>
+
+                        <div className="tt-goal-custom-row">
+                          <div className="tt-goal-day-pills">
+                            {WEEKDAY_SHORT.map((lbl, idx) => {
+                              const picked = customRepeatDays.includes(idx);
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  className={`tt-goal-day-pill ${
+                                    picked ? 'is-picked' : ''
+                                  }`}
+                                  onClick={() => handleToggleCustomDay(idx)}
+                                  aria-label={WEEKDAY_LABELS[idx]}
+                                >
+                                  {lbl}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <button
+                            type="button"
+                            className="tt-goal-apply-btn"
+                            disabled={customRepeatDays.length === 0}
+                            onClick={() => {
+                              onSetDayGoalRecurrence(selectedDate, goal.id, {
+                                kind: 'custom-days',
+                                days: customRepeatDays,
+                                untilDate: repeatUntilSunday,
+                              });
+                              setOpenRepeatGoalId(null);
+                            }}
+                          >
+                            Apply
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <form className="tt-goal-add-form" onSubmit={handleAddManualGoal}>
-          <input
-            type="text"
-            className="tt-goal-add-input"
-            value={newGoalInput}
-            onChange={(e) => setNewGoalInput(e.target.value)}
-            placeholder="Add a goal directly..."
-            aria-label="Add a goal"
-          />
-          <button
-            type="submit"
-            className="tt-goal-add-btn"
-            disabled={!newGoalInput.trim()}
-            aria-label="Add goal"
-          >
-            <Plus size={16} />
-          </button>
-        </form>
-      </section>
-
-      <section className="tt-morning-paper" aria-label="Unpolished notes">
-        <div className="tt-goals-scratch-head">
-          <span className="tt-goals-scratch-title">Draft notes</span>
-          <button
-            type="button"
-            className="tt-polish-btn"
-            disabled={!noteText.trim() || polishing}
-            onClick={() => void handlePolishNotes()}
-          >
-            <Sparkles size={14} />
-            <span>{polishing ? 'Polishing...' : 'Polish'}</span>
-          </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        {polishError && <div className="tt-polish-error">{polishError}</div>}
-
-        <textarea
-          aria-label={`Draft goals note for ${cleanDate}`}
-          className="tt-morning-textarea"
-          value={noteText}
-          placeholder="Write rough ideas like '6am coffee and wake up, create an app to track money, dinner at moms'..."
-          onChange={(e) => onChangeNote(selectedDate, e.target.value)}
-        />
+        <div className="tt-goals-footer">
+          {composerMode === 'add' ? (
+            <form className="tt-goal-composer-box" onSubmit={handleAddManualGoal}>
+              <input
+                type="text"
+                className="tt-goal-add-input"
+                value={newGoalInput}
+                autoFocus
+                onChange={(e) => setNewGoalInput(e.target.value)}
+                placeholder="Write a goal..."
+                aria-label="Add a goal"
+              />
+              <div className="tt-goal-composer-actions">
+                <button
+                  type="button"
+                  className="tt-goal-cancel-btn"
+                  onClick={() => {
+                    setComposerMode('none');
+                    setNewGoalInput('');
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="tt-polish-btn"
+                  disabled={!newGoalInput.trim()}
+                >
+                  <Plus size={14} />
+                  <span>Add Goal</span>
+                </button>
+              </div>
+            </form>
+          ) : composerMode === 'draft' ? (
+            <div className="tt-goal-composer-box">
+              <div className="tt-goals-scratch-head">
+                <span className="tt-goals-scratch-title">Draft notes</span>
+              </div>
+              {polishError && <div className="tt-polish-error">{polishError}</div>}
+              <textarea
+                aria-label={`Draft goals note for ${cleanDate}`}
+                className="tt-morning-textarea"
+                value={noteText}
+                autoFocus
+                placeholder="Write rough ideas like '6am coffee and wake up, create an app to track money, dinner at moms'..."
+                onChange={(e) => onChangeNote(selectedDate, e.target.value)}
+              />
+              <div className="tt-goal-composer-actions">
+                <button
+                  type="button"
+                  className="tt-goal-cancel-btn"
+                  onClick={() => {
+                    setComposerMode('none');
+                    setPolishError(null);
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="tt-polish-btn"
+                  disabled={!hasDraftText || polishing}
+                  onClick={() => void handlePolishNotes()}
+                >
+                  <Sparkles size={14} />
+                  <span>{polishing ? 'Polishing...' : 'Submit & Polish'}</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="tt-goals-action-row">
+              <button
+                type="button"
+                className="tt-goals-action-btn is-draft"
+                onClick={() => {
+                  setPolishError(null);
+                  setComposerMode('draft');
+                }}
+              >
+                <Sparkles size={15} />
+                <span>Draft Notes</span>
+                {hasDraftText && <span className="tt-goals-draft-dot" aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                className="tt-goals-action-btn"
+                onClick={() => setComposerMode('add')}
+              >
+                <Plus size={15} />
+                <span>Add Goal</span>
+              </button>
+            </div>
+          )}
+        </div>
       </section>
 
       <section className="tt-morning-reminders" aria-label="Day Goals notifications">
