@@ -1,7 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
-  CalendarDays,
+  AlertCircle,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -11,9 +10,10 @@ import {
   List,
   Pencil,
   Trash2,
+  X,
 } from 'lucide-react';
-import type { ActiveSession, TimeEntry } from '../types/tracker';
-import { getCategoryColor } from '../utils/categoryColors';
+import { ActiveSession, TimeEntry } from '../types/tracker';
+import { getCategoryColor, getSubcategoryColor } from '../utils/categoryColors';
 import {
   addDaysIso,
   computeDayGaps,
@@ -23,153 +23,234 @@ import {
   formatShortTime,
   getLocalDateIso,
 } from '../utils/time';
-import { DayCalendarView } from './DayCalendarView';
 
 interface TimelinePageProps {
   entries: TimeEntry[];
   active: ActiveSession;
   categories: string[];
-  onUpdateEntry: (id: string, patch: { category?: string; task?: string; notes?: string }) => void;
+  onUpdateEntry: (
+    id: string,
+    patch: { category?: string; task?: string; notes?: string },
+  ) => void;
   onDeleteEntry: (id: string) => void;
 }
 
-export const TimelinePage: React.FC<TimelinePageProps> = ({
+type DayLogViewMode = 'by-time' | 'by-category';
+
+interface SubcategorySessionItem {
+  id: string;
+  entry: TimeEntry | null;
+  startMs: number;
+  endMs: number;
+  durationMs: number;
+  notes: string;
+  isLive: boolean;
+}
+
+interface SubcategoryGroup {
+  key: string;
+  taskLabel: string;
+  totalMs: number;
+  items: SubcategorySessionItem[];
+}
+
+interface CategoryGroup {
+  category: string;
+  totalMs: number;
+  sessionCount: number;
+  subcategories: SubcategoryGroup[];
+}
+
+export function TimelinePage({
   entries,
   active,
   categories,
   onUpdateEntry,
   onDeleteEntry,
-}) => {
+}: TimelinePageProps) {
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateIso());
-  const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
-  const [sortByCategory, setSortByCategory] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<DayLogViewMode>('by-time');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  // Notes in List view start EXPANDED by default
-  const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
-  // Categories in By Category view start COLLAPSED by default
-  const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(() => new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editCategory, setEditCategory] = useState<string>('');
-  const [editTask, setEditTask] = useState<string>('');
-  const [editNotes, setEditNotes] = useState<string>('');
+  const [editCategory, setEditCategory] = useState('');
+  const [editTask, setEditTask] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const todayIso = getLocalDateIso(nowMs);
   const isToday = selectedDate === todayIso;
 
-  useEffect(() => {
-    if (!isToday || active.mode === 'idle') return;
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 500);
-    return () => window.clearInterval(id);
-  }, [isToday, active.mode]);
-
-  useEffect(() => {
-    setExpandedCategories({});
-  }, [selectedDate]);
-
-  const dayEntries = useMemo(() => {
-    return entries
-      .filter((e) => e.date === selectedDate)
-      .sort((a, b) => a.startMs - b.startMs);
-  }, [entries, selectedDate]);
-
-  const { gapCount, totalGapMs, gapsByAfterEntryId } = useMemo(
-    () => computeDayGaps(dayEntries),
-    [dayEntries]
+  const dayEntries = useMemo(
+    () =>
+      entries
+        .filter((e) => e.date === selectedDate)
+        .sort((a, b) => a.startMs - b.startMs),
+    [entries, selectedDate],
   );
 
-  const runningMsToday =
-    isToday && active.mode === 'running'
+  const showLiveToday =
+    isToday && active.mode === 'running' && active.startedAtMs <= nowMs;
+  const showNegativeToday =
+    isToday && active.mode === 'negative' && active.stoppedAtMs <= nowMs;
+
+  const liveDurationMs =
+    showLiveToday && active.mode === 'running'
       ? Math.max(0, nowMs - active.startedAtMs)
       : 0;
 
-  const totalTrackedMs =
-    dayEntries.reduce((sum, e) => sum + Math.max(0, e.endMs - e.startMs), 0) +
-    runningMsToday;
+  const completedTotalMs = useMemo(
+    () => dayEntries.reduce((sum, e) => sum + Math.max(0, e.endMs - e.startMs), 0),
+    [dayEntries],
+  );
 
-  const totalItemsCount =
-    dayEntries.length + (isToday && active.mode === 'running' ? 1 : 0);
+  const totalTrackedMs = completedTotalMs + liveDurationMs;
 
-  const wakeStartMs =
-    dayEntries.length > 0
-      ? dayEntries[0].startMs
-      : isToday && active.mode === 'running'
-      ? active.startedAtMs
-      : null;
+  const gapReport = useMemo(() => {
+    const list: TimeEntry[] = [...dayEntries];
+    if (showLiveToday && active.mode === 'running') {
+      list.push({
+        id: '__live__',
+        date: selectedDate,
+        startMs: active.startedAtMs,
+        endMs: nowMs,
+        category: active.category,
+        task: active.task,
+        notes: active.notes,
+        createdAtMs: active.startedAtMs,
+        updatedAtMs: nowMs,
+      });
+    }
+    return computeDayGaps(list);
+  }, [dayEntries, showLiveToday, active, nowMs, selectedDate]);
 
-  const categoryGroups = useMemo(() => {
-    if (!sortByCategory) return [];
-    const map = new Map<
+  const categoryGroups = useMemo<CategoryGroup[]>(() => {
+    const catMap = new Map<
       string,
-      { category: string; items: TimeEntry[]; includesLive: boolean; totalMs: number }
+      {
+        totalMs: number;
+        sessionCount: number;
+        subMap: Map<string, SubcategoryGroup>;
+      }
     >();
 
-    for (const e of dayEntries) {
-      const dur = Math.max(0, e.endMs - e.startMs);
-      const existing = map.get(e.category);
-      if (!existing) {
-        map.set(e.category, {
-          category: e.category,
-          items: [e],
-          includesLive: false,
-          totalMs: dur,
-        });
-      } else {
-        existing.items.push(e);
-        existing.totalMs += dur;
+    const addItem = (
+      rawCat: string,
+      rawTask: string,
+      item: SubcategorySessionItem,
+    ) => {
+      const cat = rawCat.trim() || 'Uncategorized';
+      const taskLabel = rawTask.trim() || 'General';
+      const subKey = taskLabel.toLowerCase();
+
+      let catBucket = catMap.get(cat);
+      if (!catBucket) {
+        catBucket = { totalMs: 0, sessionCount: 0, subMap: new Map() };
+        catMap.set(cat, catBucket);
       }
+      catBucket.totalMs += item.durationMs;
+      catBucket.sessionCount += 1;
+
+      let subBucket = catBucket.subMap.get(subKey);
+      if (!subBucket) {
+        subBucket = { key: subKey, taskLabel, totalMs: 0, items: [] };
+        catBucket.subMap.set(subKey, subBucket);
+      }
+      subBucket.totalMs += item.durationMs;
+      subBucket.items.push(item);
+    };
+
+    for (const entry of dayEntries) {
+      addItem(entry.category, entry.task, {
+        id: entry.id,
+        entry,
+        startMs: entry.startMs,
+        endMs: entry.endMs,
+        durationMs: Math.max(0, entry.endMs - entry.startMs),
+        notes: entry.notes,
+        isLive: false,
+      });
     }
 
-    if (isToday && active.mode === 'running') {
-      const existing = map.get(active.category);
-      if (!existing) {
-        map.set(active.category, {
-          category: active.category,
-          items: [],
-          includesLive: true,
-          totalMs: runningMsToday,
-        });
-      } else {
-        existing.includesLive = true;
-        existing.totalMs += runningMsToday;
-      }
+    if (showLiveToday && active.mode === 'running') {
+      addItem(active.category, active.task, {
+        id: '__live__',
+        entry: null,
+        startMs: active.startedAtMs,
+        endMs: nowMs,
+        durationMs: liveDurationMs,
+        notes: active.notes,
+        isLive: true,
+      });
     }
 
-    const totalMs = Math.max(1, totalTrackedMs);
-    return Array.from(map.values())
-      .sort((a, b) => b.totalMs - a.totalMs)
-      .map((g) => ({
-        ...g,
-        count: g.items.length + (g.includesLive ? 1 : 0),
-        pct: Math.round((g.totalMs / totalMs) * 100),
-      }));
-  }, [sortByCategory, dayEntries, isToday, active, runningMsToday, totalTrackedMs]);
+    return Array.from(catMap.entries())
+      .map(([category, bucket]) => ({
+        category,
+        totalMs: bucket.totalMs,
+        sessionCount: bucket.sessionCount,
+        subcategories: Array.from(bucket.subMap.values())
+          .map((sub) => ({
+            ...sub,
+            items: [...sub.items].sort((a, b) => a.startMs - b.startMs),
+          }))
+          .sort((a, b) => b.totalMs - a.totalMs),
+      }))
+      .sort((a, b) => b.totalMs - a.totalMs);
+  }, [dayEntries, showLiveToday, active, nowMs, liveDurationMs]);
 
-  const toggleExpanded = (entryId: string) => {
-    setCollapsedIds((prev) => ({
-      ...prev,
-      [entryId]: !prev[entryId],
-    }));
+  const maxCategoryMs = useMemo(
+    () => categoryGroups.reduce((m, g) => Math.max(m, g.totalMs), 1),
+    [categoryGroups],
+  );
+
+  const toggleExpand = (id: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
   };
 
-  const toggleCategoryExpanded = (cat: string) => {
-    setExpandedCategories((prev) => ({
-      ...prev,
-      [cat]: !prev[cat],
-    }));
+  const toggleCategoryExpand = (cat: string) => {
+    setExpandedCategories((prev) => {
+      const next = new Set(prev);
+      if (next.has(cat)) {
+        next.delete(cat);
+      } else {
+        next.add(cat);
+      }
+      return next;
+    });
   };
 
-  const beginEdit = (entry: TimeEntry) => {
+  const startEditing = (entry: TimeEntry) => {
     setEditingId(entry.id);
     setEditCategory(entry.category);
     setEditTask(entry.task);
     setEditNotes(entry.notes);
-    setCollapsedIds((prev) => ({ ...prev, [entry.id]: false }));
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(entry.id);
+      return next;
+    });
   };
 
-  const saveEdit = (entryId: string) => {
-    onUpdateEntry(entryId, {
+  const cancelEditing = () => {
+    setEditingId(null);
+  };
+
+  const saveEditing = (id: string) => {
+    onUpdateEntry(id, {
       category: editCategory,
       task: editTask.trim(),
       notes: editNotes.trim(),
@@ -177,24 +258,78 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
     setEditingId(null);
   };
 
+  const editCategories = useMemo(() => {
+    const list = [...categories];
+    if (editCategory && !list.includes(editCategory)) {
+      list.push(editCategory);
+    }
+    return list;
+  }, [categories, editCategory]);
+
+  const renderEditForm = (entry: TimeEntry) => (
+    <div className="tt-edit-box">
+      <select
+        className="tt-select tt-select-sm"
+        value={editCategory}
+        onChange={(e) => setEditCategory(e.target.value)}
+        aria-label="Category"
+      >
+        {editCategories.map((c) => (
+          <option key={c} value={c}>
+            {c}
+          </option>
+        ))}
+      </select>
+      <input
+        type="text"
+        className="tt-input"
+        value={editTask}
+        onChange={(e) => setEditTask(e.target.value)}
+        placeholder="Exact task"
+        aria-label="Exact task"
+      />
+      <textarea
+        className="tt-textarea tt-textarea-sm"
+        value={editNotes}
+        onChange={(e) => setEditNotes(e.target.value)}
+        placeholder="Exact notes"
+        rows={3}
+        aria-label="Exact notes"
+      />
+      <div className="tt-edit-actions">
+        <button
+          type="button"
+          className="tt-btn-sm tt-btn-save"
+          onClick={() => saveEditing(entry.id)}
+        >
+          <Check size={14} strokeWidth={2.5} />
+          Save
+        </button>
+        <button
+          type="button"
+          className="tt-btn-sm tt-btn-ghost"
+          onClick={cancelEditing}
+        >
+          <X size={14} strokeWidth={2.5} />
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+
   const renderEntryCard = (entry: TimeEntry) => {
-    const isCollapsed = Boolean(collapsedIds[entry.id]);
+    const isExpanded = editingId === entry.id || !collapsedIds.has(entry.id);
     const isEditing = editingId === entry.id;
     const durMs = Math.max(0, entry.endMs - entry.startMs);
-    const theme = getCategoryColor(entry.category);
-    const editOptions =
-      editCategory && !categories.includes(editCategory)
-        ? [editCategory, ...categories]
-        : categories;
 
     return (
-      <article className="tt-card tt-entry-card">
+      <div key={entry.id} className="tt-card tt-entry-card">
         <div className="tt-entry-top">
           <button
             type="button"
             className="tt-entry-toggle"
-            onClick={() => toggleExpanded(entry.id)}
-            aria-expanded={!isCollapsed}
+            onClick={() => toggleExpand(entry.id)}
+            aria-expanded={isExpanded}
           >
             <div className="tt-entry-headline">
               <span className="tt-entry-range">
@@ -204,71 +339,20 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
             </div>
             <div className="tt-entry-category-row">
               <div className="tt-entry-cat-task">
-                <span
-                  className="tt-category-chip"
-                  style={{
-                    background: theme.chipBg,
-                    borderColor: theme.border,
-                    color: theme.text,
-                  }}
-                >
-                  {entry.category}
-                </span>
+                <span className="tt-category-chip">{entry.category}</span>
                 {entry.task && <span className="tt-task-title">{entry.task}</span>}
               </div>
               <span className="tt-chevron" aria-hidden="true">
-                {isCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+                {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </span>
             </div>
           </button>
         </div>
 
-        {!isCollapsed && (
+        {isExpanded && (
           <div className="tt-entry-body">
             {isEditing ? (
-              <div className="tt-edit-box">
-                <select
-                  className="tt-select tt-select-sm"
-                  value={editCategory}
-                  onChange={(e) => setEditCategory(e.target.value)}
-                >
-                  {editOptions.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  className="tt-input tt-select-sm"
-                  value={editTask}
-                  onChange={(e) => setEditTask(e.target.value)}
-                  placeholder="Exact task…"
-                />
-                <textarea
-                  className="tt-textarea tt-textarea-sm"
-                  rows={2}
-                  value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
-                  placeholder="Notes…"
-                />
-                <div className="tt-edit-actions">
-                  <button
-                    type="button"
-                    className="tt-btn-sm tt-btn-save"
-                    onClick={() => saveEdit(entry.id)}
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    className="tt-btn-sm tt-btn-ghost"
-                    onClick={() => setEditingId(null)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
+              renderEditForm(entry)
             ) : (
               <div className="tt-notes-row">
                 <p className={`tt-entry-notes ${entry.notes ? '' : 'is-empty'}`}>
@@ -278,171 +362,69 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
                   <button
                     type="button"
                     className="tt-action-icon"
+                    onClick={() => startEditing(entry)}
                     aria-label="Edit entry"
-                    title="Edit"
-                    onClick={() => beginEdit(entry)}
                   >
-                    <Pencil size={14} />
+                    <Pencil size={15} />
                   </button>
                   <button
                     type="button"
                     className="tt-action-icon is-danger"
+                    onClick={() => onDeleteEntry(entry.id)}
                     aria-label="Delete entry"
-                    title="Delete"
-                    onClick={() => {
-                      if (window.confirm('Delete this time entry?')) {
-                        onDeleteEntry(entry.id);
-                      }
-                    }}
                   >
-                    <Trash2 size={14} />
+                    <Trash2 size={15} />
                   </button>
                 </div>
               </div>
             )}
           </div>
         )}
-      </article>
+      </div>
     );
   };
 
   const renderLiveCard = () => {
-    if (!(isToday && active.mode === 'running')) return null;
-    const theme = getCategoryColor(active.category);
+    if (!showLiveToday || active.mode !== 'running') return null;
+    const isExpanded = !collapsedIds.has('__live__');
+
     return (
-      <article className="tt-card tt-entry-card is-live">
+      <div className="tt-card tt-entry-card is-live">
         <div className="tt-entry-top">
-          <div className="tt-entry-toggle is-static">
+          <button
+            type="button"
+            className="tt-entry-toggle"
+            onClick={() => toggleExpand('__live__')}
+            aria-expanded={isExpanded}
+          >
             <div className="tt-entry-headline">
               <span className="tt-entry-range">
                 {formatShortTime(active.startedAtMs)} – Now
               </span>
               <span className="tt-entry-dur is-live">
-                {formatDurationBrief(runningMsToday)}
+                {formatHms(liveDurationMs)}
               </span>
             </div>
             <div className="tt-entry-category-row">
               <div className="tt-entry-cat-task">
-                <span
-                  className="tt-category-chip"
-                  style={{
-                    background: theme.chipBg,
-                    borderColor: theme.border,
-                    color: theme.text,
-                  }}
-                >
-                  {active.category}
-                </span>
+                <span className="tt-category-chip is-live">{active.category}</span>
                 {active.task && <span className="tt-task-title">{active.task}</span>}
               </div>
-              <span className="tt-live-tag">In progress</span>
+              <span className="tt-live-tag">Live</span>
             </div>
-          </div>
+          </button>
         </div>
-        <div className="tt-entry-body">
-          <p className={`tt-entry-notes ${active.notes ? '' : 'is-empty'}`}>
-            {active.notes || 'Currently tracking…'}
-          </p>
-        </div>
-      </article>
-    );
-  };
-
-  const renderCategoryItemRow = (entry: TimeEntry) => {
-    const durMs = Math.max(0, entry.endMs - entry.startMs);
-    const isEditing = editingId === entry.id;
-    const editOptions =
-      editCategory && !categories.includes(editCategory)
-        ? [editCategory, ...categories]
-        : categories;
-
-    return (
-      <div key={entry.id} className="tt-cat-item-row">
-        {isEditing ? (
-          <div className="tt-edit-box">
-            <select
-              className="tt-select tt-select-sm"
-              value={editCategory}
-              onChange={(e) => setEditCategory(e.target.value)}
-            >
-              {editOptions.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              className="tt-input tt-select-sm"
-              value={editTask}
-              onChange={(e) => setEditTask(e.target.value)}
-              placeholder="Exact task…"
-            />
-            <textarea
-              className="tt-textarea tt-textarea-sm"
-              rows={2}
-              value={editNotes}
-              onChange={(e) => setEditNotes(e.target.value)}
-              placeholder="Notes…"
-            />
-            <div className="tt-edit-actions">
-              <button
-                type="button"
-                className="tt-btn-sm tt-btn-save"
-                onClick={() => saveEdit(entry.id)}
-              >
-                Save
-              </button>
-              <button
-                type="button"
-                className="tt-btn-sm tt-btn-ghost"
-                onClick={() => setEditingId(null)}
-              >
-                Cancel
-              </button>
-            </div>
+        {isExpanded && active.notes && (
+          <div className="tt-entry-body">
+            <p className="tt-entry-notes">{active.notes}</p>
           </div>
-        ) : (
-          <>
-            <div className="tt-cat-item-top">
-              <span className="tt-cat-item-task">{entry.task || 'Untitled task'}</span>
-              <span className="tt-cat-item-time">
-                {formatShortTime(entry.startMs)} – {formatShortTime(entry.endMs)} ·{' '}
-                {formatDurationBrief(durMs)}
-              </span>
-            </div>
-            <div className="tt-notes-row">
-              <p className={`tt-entry-notes ${entry.notes ? '' : 'is-empty'}`}>
-                {entry.notes || 'No notes recorded'}
-              </p>
-              <div className="tt-entry-actions">
-                <button
-                  type="button"
-                  className="tt-action-icon"
-                  aria-label="Edit entry"
-                  onClick={() => beginEdit(entry)}
-                >
-                  <Pencil size={13} />
-                </button>
-                <button
-                  type="button"
-                  className="tt-action-icon is-danger"
-                  aria-label="Delete entry"
-                  onClick={() => {
-                    if (window.confirm('Delete this time entry?')) {
-                      onDeleteEntry(entry.id);
-                    }
-                  }}
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            </div>
-          </>
         )}
       </div>
     );
   };
+
+  const totalSessionCount = dayEntries.length + (showLiveToday ? 1 : 0);
+  const hasAnyContent = dayEntries.length > 0 || showLiveToday || showNegativeToday;
 
   return (
     <div className="tt-page">
@@ -451,227 +433,286 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
           <button
             type="button"
             className="tt-nav-arrow"
-            aria-label="Previous day"
             onClick={() => setSelectedDate((d) => addDaysIso(d, -1))}
+            aria-label="Previous day"
           >
             <ChevronLeft size={18} />
           </button>
-
           <button
             type="button"
             className="tt-date-center-btn"
-            onClick={() => setSelectedDate(getLocalDateIso())}
-            title="Jump to today"
+            onClick={() => setSelectedDate(todayIso)}
           >
             <span className="tt-date-title">{formatShortDateHeader(selectedDate)}</span>
           </button>
-
           <button
             type="button"
             className="tt-nav-arrow"
-            aria-label="Next day"
             onClick={() => setSelectedDate((d) => addDaysIso(d, 1))}
+            aria-label="Next day"
           >
             <ChevronRight size={18} />
           </button>
         </div>
 
-        <div className="tt-log-controls">
-          <div className="tt-view-seg" role="tablist" aria-label="Day Log view">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!sortByCategory && viewMode === 'list'}
-              className={`tt-view-btn ${!sortByCategory && viewMode === 'list' ? 'is-active' : ''}`}
-              onClick={() => {
-                setSortByCategory(false);
-                setViewMode('list');
-              }}
-            >
-              <List size={14} />
-              <span>List</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!sortByCategory && viewMode === 'calendar'}
-              className={`tt-view-btn ${!sortByCategory && viewMode === 'calendar' ? 'is-active' : ''}`}
-              onClick={() => {
-                setSortByCategory(false);
-                setViewMode('calendar');
-              }}
-            >
-              <CalendarDays size={14} />
-              <span>Calendar</span>
-            </button>
+        <div className="tt-summary-strip">
+          <div>
+            Total tracked <strong>{formatDurationBrief(totalTrackedMs)}</strong>
+            {' · '}
+            {totalSessionCount} {totalSessionCount === 1 ? 'session' : 'sessions'}
           </div>
-
-          <button
-            type="button"
-            aria-pressed={sortByCategory}
-            className={`tt-sort-toggle ${sortByCategory ? 'is-active' : ''}`}
-            onClick={() => setSortByCategory((v) => !v)}
-          >
-            <Layers size={14} />
-            <span>By Category</span>
-          </button>
+          {gapReport.totalGapMs > 0 ? (
+            <span className="tt-gap-badge is-warn">
+              <AlertCircle size={13} />
+              {formatDurationBrief(gapReport.totalGapMs)} unlogged
+            </span>
+          ) : dayEntries.length > 0 || showLiveToday ? (
+            <span className="tt-gap-badge is-clean">Gapless</span>
+          ) : null}
         </div>
 
-        <div className="tt-summary-strip">
-          <span>
-            {wakeStartMs !== null ? `Up ${formatShortTime(wakeStartMs)} · ` : ''}
-            {totalItemsCount} {totalItemsCount === 1 ? 'block' : 'blocks'} ·{' '}
-            {formatDurationBrief(totalTrackedMs)} tracked
-          </span>
-
-          {dayEntries.length > 0 && (
-            <span className={`tt-gap-badge ${gapCount === 0 ? 'is-clean' : 'is-warn'}`}>
-              {gapCount === 0 ? (
-                <>
-                  <Check size={13} />
-                  <span>No empty spots</span>
-                </>
-              ) : (
-                <>
-                  <AlertTriangle size={13} />
-                  <span>
-                    {gapCount} {gapCount === 1 ? 'gap' : 'gaps'} ({formatDurationBrief(totalGapMs)})
-                  </span>
-                </>
-              )}
-            </span>
-          )}
+        <div className="tt-log-view-switcher" role="tablist" aria-label="Day log view mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'by-time'}
+            className={`tt-log-view-btn ${viewMode === 'by-time' ? 'is-active' : ''}`}
+            onClick={() => setViewMode('by-time')}
+          >
+            <List size={15} />
+            By Time
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'by-category'}
+            className={`tt-log-view-btn ${viewMode === 'by-category' ? 'is-active' : ''}`}
+            onClick={() => setViewMode('by-category')}
+          >
+            <Layers size={15} />
+            By Category
+          </button>
         </div>
       </section>
 
-      {sortByCategory ? (
-        <div className="tt-timeline-list">
-          {categoryGroups.length === 0 ? (
-            <div className="tt-card tt-empty-day">
-              Nothing logged for {formatShortDateHeader(selectedDate)} yet.
-            </div>
-          ) : (
-            categoryGroups.map((group) => {
-              const theme = getCategoryColor(group.category);
-              const isOpen = Boolean(expandedCategories[group.category]);
-              return (
-                <article
-                  key={group.category}
-                  className="tt-card tt-cat-accordion-card"
-                  style={{
-                    borderColor: theme.border,
-                    borderLeftColor: theme.accent,
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="tt-cat-accordion-btn"
-                    aria-expanded={isOpen}
-                    onClick={() => toggleCategoryExpanded(group.category)}
-                    style={{ background: theme.bg, color: theme.text }}
-                  >
-                    <div className="tt-cat-accordion-top">
-                      <div className="tt-cat-accordion-left">
-                        <span className="tt-cat-group-name">{group.category}</span>
-                        <span className="tt-cat-accordion-count">
-                          {group.count} {group.count === 1 ? 'block' : 'blocks'}
-                        </span>
-                      </div>
-                      <div className="tt-cat-accordion-right">
-                        <span className="tt-cat-group-stats">
-                          {formatDurationBrief(group.totalMs)} · {group.pct}%
-                        </span>
-                        <span className="tt-chevron" aria-hidden="true">
-                          {isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="tt-cat-bar-track">
-                      <div
-                        className="tt-cat-bar-fill"
-                        style={{
-                          width: `${Math.max(4, group.pct)}%`,
-                          background: theme.accent,
-                        }}
-                      />
-                    </div>
-                  </button>
+      {!hasAnyContent ? (
+        <div className="tt-card tt-empty-day">
+          No entries recorded on {formatShortDateHeader(selectedDate)}.
+        </div>
+      ) : viewMode === 'by-category' ? (
+        <section className="tt-timeline-list">
+          {categoryGroups.map((group) => {
+            const catColor = getCategoryColor(group.category);
+            const isExpanded = expandedCategories.has(group.category);
+            const pct = Math.max(
+              4,
+              Math.round((group.totalMs / maxCategoryMs) * 100),
+            );
+            const subCount = group.subcategories.length;
 
-                  {isOpen && (
-                    <div className="tt-cat-accordion-body">
-                      {group.items.map((entry) => renderCategoryItemRow(entry))}
-                      {group.includesLive && isToday && active.mode === 'running' && (
-                        <div className="tt-cat-item-row is-live">
-                          <div className="tt-cat-item-top">
-                            <span className="tt-cat-item-task">
-                              {active.task || 'Currently tracking…'}
-                            </span>
-                            <span className="tt-cat-item-time is-live">
-                              {formatShortTime(active.startedAtMs)} – Now ·{' '}
-                              {formatDurationBrief(runningMsToday)}
+            return (
+              <div
+                key={group.category}
+                className="tt-card tt-cat-accordion-card"
+                style={{
+                  borderColor: catColor.border,
+                  borderLeftColor: catColor.accent,
+                }}
+              >
+                <button
+                  type="button"
+                  className="tt-cat-accordion-btn"
+                  style={{
+                    backgroundColor: catColor.bg,
+                    color: catColor.text,
+                  }}
+                  onClick={() => toggleCategoryExpand(group.category)}
+                  aria-expanded={isExpanded}
+                >
+                  <div className="tt-cat-accordion-top">
+                    <div className="tt-cat-accordion-left">
+                      <span className="tt-cat-group-name">{group.category}</span>
+                      <span className="tt-cat-accordion-count">
+                        · {subCount} {subCount === 1 ? 'subcategory' : 'subcategories'}
+                      </span>
+                    </div>
+                    <div className="tt-cat-accordion-right">
+                      <span className="tt-cat-group-stats">
+                        {formatDurationBrief(group.totalMs)}
+                      </span>
+                      {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                    </div>
+                  </div>
+                  <div className="tt-cat-bar-track">
+                    <div
+                      className="tt-cat-bar-fill"
+                      style={{
+                        width: `${pct}%`,
+                        backgroundColor: catColor.accent,
+                      }}
+                    />
+                  </div>
+                </button>
+
+                {isExpanded && (
+                  <div className="tt-subcat-list">
+                    {group.subcategories.map((sub, subIdx) => {
+                      const subColor = getSubcategoryColor(group.category, subIdx);
+                      return (
+                        <div
+                          key={sub.key}
+                          className="tt-subcat-card"
+                          style={{
+                            backgroundColor: subColor.bg,
+                            borderColor: subColor.border,
+                            borderLeftColor: subColor.accent,
+                          }}
+                        >
+                          <div className="tt-subcat-head">
+                            <div className="tt-subcat-title-wrap">
+                              <span
+                                className="tt-subcat-dot"
+                                style={{ backgroundColor: subColor.accent }}
+                                aria-hidden="true"
+                              />
+                              <span
+                                className="tt-subcat-name"
+                                style={{ color: subColor.text }}
+                              >
+                                {sub.taskLabel}
+                              </span>
+                              <span className="tt-subcat-count">
+                                {sub.items.length}{' '}
+                                {sub.items.length === 1 ? 'session' : 'sessions'}
+                              </span>
+                            </div>
+                            <span
+                              className="tt-subcat-total"
+                              style={{ color: subColor.text }}
+                            >
+                              {formatDurationBrief(sub.totalMs)}
                             </span>
                           </div>
-                          {active.notes && (
-                            <p className="tt-entry-notes">{active.notes}</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </article>
-              );
-            })
-          )}
-        </div>
-      ) : viewMode === 'calendar' ? (
-        <DayCalendarView
-          selectedDate={selectedDate}
-          entries={dayEntries}
-          active={active}
-          isToday={isToday}
-          nowMs={nowMs}
-          categories={categories}
-          onUpdateEntry={onUpdateEntry}
-          onDeleteEntry={onDeleteEntry}
-        />
-      ) : (
-        <div className="tt-timeline-list">
-          {dayEntries.length === 0 && !(isToday && active.mode !== 'idle') && (
-            <div className="tt-card tt-empty-day">
-              Nothing logged for {formatShortDateHeader(selectedDate)} yet.
-            </div>
-          )}
 
-          {dayEntries.map((entry) => {
-            const gapAfter = gapsByAfterEntryId[entry.id];
-            return (
-              <React.Fragment key={entry.id}>
-                {renderEntryCard(entry)}
-                {gapAfter && (
-                  <div className="tt-gap-divider">
-                    <AlertTriangle size={13} />
-                    <span>
-                      Empty gap: {formatShortTime(gapAfter.startMs)} –{' '}
-                      {formatShortTime(gapAfter.endMs)} (
-                      {formatDurationBrief(gapAfter.durationMs)})
-                    </span>
+                          <div className="tt-subcat-sessions">
+                            {sub.items.map((item) => {
+                              const isEditing =
+                                item.entry !== null && editingId === item.entry.id;
+
+                              return (
+                                <div key={item.id} className="tt-subcat-session">
+                                  {isEditing && item.entry ? (
+                                    renderEditForm(item.entry)
+                                  ) : (
+                                    <>
+                                      <div className="tt-subcat-session-top">
+                                        <span className="tt-subcat-session-time">
+                                          {formatShortTime(item.startMs)} –{' '}
+                                          {item.isLive
+                                            ? 'Now'
+                                            : formatShortTime(item.endMs)}
+                                        </span>
+                                        <div className="tt-subcat-session-right">
+                                          <span
+                                            className={`tt-subcat-session-dur ${
+                                              item.isLive ? 'is-live' : ''
+                                            }`}
+                                          >
+                                            {item.isLive
+                                              ? `${formatHms(item.durationMs)} · Live`
+                                              : formatDurationBrief(item.durationMs)}
+                                          </span>
+                                          {!item.isLive && item.entry && (
+                                            <div className="tt-entry-actions">
+                                              <button
+                                                type="button"
+                                                className="tt-action-icon"
+                                                onClick={() => startEditing(item.entry!)}
+                                                aria-label="Edit entry"
+                                              >
+                                                <Pencil size={14} />
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="tt-action-icon is-danger"
+                                                onClick={() => onDeleteEntry(item.entry!.id)}
+                                                aria-label="Delete entry"
+                                              >
+                                                <Trash2 size={14} />
+                                              </button>
+                                            </div>
+                                          )}
+                                        </div>
+                                      </div>
+                                      {item.notes ? (
+                                        <p className="tt-entry-notes">{item.notes}</p>
+                                      ) : (
+                                        <p className="tt-entry-notes is-empty">
+                                          No notes recorded
+                                        </p>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
-              </React.Fragment>
+              </div>
             );
           })}
-          {renderLiveCard()}
 
-          {isToday && active.mode === 'negative' && (
+          {showNegativeToday && active.mode === 'negative' && (
             <div className="tt-transition-row">
-              <span>
-                Typing next task since {formatShortTime(active.stoppedAtMs)} (-
-                {formatHms(Math.max(0, nowMs - active.stoppedAtMs))})
-              </span>
+              Task Switching Gap · -{formatHms(Math.max(0, nowMs - active.stoppedAtMs))}
             </div>
           )}
-        </div>
+        </section>
+      ) : (
+        <section className="tt-timeline-list">
+          {dayEntries.map((entry, idx) => {
+            const prev = idx > 0 ? dayEntries[idx - 1] : null;
+            const gapMs = prev ? Math.max(0, entry.startMs - prev.endMs) : 0;
+
+            return (
+              <div key={entry.id} className="tt-timeline-list">
+                {gapMs > 1000 && (
+                  <div className="tt-gap-divider">
+                    <AlertCircle size={13} />
+                    Unlogged gap · {formatDurationBrief(gapMs)}
+                  </div>
+                )}
+                {renderEntryCard(entry)}
+              </div>
+            );
+          })}
+
+          {showLiveToday &&
+            active.mode === 'running' &&
+            dayEntries.length > 0 &&
+            active.startedAtMs - dayEntries[dayEntries.length - 1].endMs > 1000 && (
+              <div className="tt-gap-divider">
+                <AlertCircle size={13} />
+                Unlogged gap ·{' '}
+                {formatDurationBrief(
+                  active.startedAtMs - dayEntries[dayEntries.length - 1].endMs,
+                )}
+              </div>
+            )}
+
+          {renderLiveCard()}
+
+          {showNegativeToday && active.mode === 'negative' && (
+            <div className="tt-transition-row">
+              Task Switching Gap · -{formatHms(Math.max(0, nowMs - active.stoppedAtMs))}
+            </div>
+          )}
+        </section>
       )}
     </div>
   );
-};
+}

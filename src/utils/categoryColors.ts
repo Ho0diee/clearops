@@ -98,14 +98,27 @@ const KNOWN_INDEX_BY_KEY: Record<string, number> = {
   'school': 4,
 };
 
-export function getCategoryColor(category: string): CategoryColorTheme {
+export function getCategoryPaletteIndex(category: string): number {
   const key = (category || '').trim().toLowerCase();
   if (key in KNOWN_INDEX_BY_KEY) {
-    return PALETTE[KNOWN_INDEX_BY_KEY[key]];
+    return KNOWN_INDEX_BY_KEY[key];
   }
   let hash = 0;
   for (let i = 0; i < key.length; i++) {
     hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
   }
-  return PALETTE[hash % PALETTE.length];
+  return hash % PALETTE.length;
+}
+
+export function getCategoryColor(category: string): CategoryColorTheme {
+  return PALETTE[getCategoryPaletteIndex(category)];
+}
+
+export function getSubcategoryColor(
+  parentCategory: string,
+  subIndex: number,
+): CategoryColorTheme {
+  const parentIdx = getCategoryPaletteIndex(parentCategory);
+  const offset = 1 + (subIndex % (PALETTE.length - 1));
+  return PALETTE[(parentIdx + offset) % PALETTE.length];
 }
