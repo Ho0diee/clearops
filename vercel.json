@@ -4,6 +4,10 @@
     "api/schedules/morning-push.ts": {
       "experimentalTriggers": [{ "type": "schedule/v1beta" }],
       "maxDuration": 30
+    },
+    "api/queues/push-alert.ts": {
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "push-alerts" }],
+      "maxDuration": 15
     }
   },
   "schedules": {

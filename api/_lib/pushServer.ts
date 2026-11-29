@@ -7,7 +7,8 @@ import {
 } from '../../src/types/tracker.js';
 
 const VAPID_BLOB_PATH = 'intuition/vapid-keys-v1.json';
-const SUBS_BLOB_PATH = 'intuition/push-subscriptions-v1.json';
+const SUBS_BLOB_PATH = 'timetrack/push-subscriptions-v1.json';
+const LEGACY_SUBS_BLOB_PATH = 'intuition/push-subscriptions-v1.json';
 const TRACKER_STATE_BLOB_PATH = 'timetrack/state-v1.json';
 const SENT_LOG_BLOB_PATH = 'timetrack/morning-push-sent-v1.json';
 const DEFAULT_TIMEZONE = 'America/New_York';
@@ -134,12 +135,41 @@ export async function getOrCreateVapidKeys(): Promise<VapidKeyStore> {
 }
 
 export async function readSubscriptionsStore(): Promise<PushSubscriptionsStore> {
-  const existing = await readPrivateJson<PushSubscriptionsStore>(SUBS_BLOB_PATH);
-  return {
-    timezone: existing?.timezone || DEFAULT_TIMEZONE,
-    updatedAtMs: existing?.updatedAtMs || 0,
-    subscriptions: Array.isArray(existing?.subscriptions) ? existing.subscriptions : [],
+  const [existing, legacy] = await Promise.all([
+    readPrivateJson<PushSubscriptionsStore>(SUBS_BLOB_PATH),
+    readPrivateJson<PushSubscriptionsStore>(LEGACY_SUBS_BLOB_PATH),
+  ]);
+
+  const currentSubs = Array.isArray(existing?.subscriptions) ? [...existing.subscriptions] : [];
+  const legacySubs = Array.isArray(legacy?.subscriptions) ? legacy.subscriptions : [];
+
+  const result: PushSubscriptionsStore = {
+    timezone: existing?.timezone || legacy?.timezone || DEFAULT_TIMEZONE,
+    updatedAtMs: existing?.updatedAtMs || legacy?.updatedAtMs || 0,
+    subscriptions: currentSubs,
   };
+
+  if (legacySubs.length > 0) {
+    const knownEndpoints = new Set(currentSubs.map((s) => s.endpoint));
+    for (const sub of legacySubs) {
+      if (sub?.endpoint && !knownEndpoints.has(sub.endpoint)) {
+        knownEndpoints.add(sub.endpoint);
+        result.subscriptions.push(sub);
+      }
+    }
+    result.updatedAtMs = Date.now();
+
+    await Promise.all([
+      writePrivateJson(SUBS_BLOB_PATH, result),
+      writePrivateJson<PushSubscriptionsStore>(LEGACY_SUBS_BLOB_PATH, {
+        timezone: legacy?.timezone || DEFAULT_TIMEZONE,
+        updatedAtMs: Date.now(),
+        subscriptions: [],
+      }),
+    ]);
+  }
+
+  return result;
 }
 
 export async function upsertSubscription(
