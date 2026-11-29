@@ -1581,10 +1581,7 @@ export function parseProgressiveVoiceDraft(
       horizonDays: 14,
       maxResults: 12,
     });
-    const chosenSpace =
-      (prefersSeniorPriv
-        ? realSpaces.find((s) => s.source === 'senior-privileges')
-        : undefined) ?? realSpaces[0];
+    const chosenSpace = realSpaces[0];
 
     const fallbackGap = chosenSpace ?? {
       date: searchFromDate,

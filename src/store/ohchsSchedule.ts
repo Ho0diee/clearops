@@ -15,6 +15,15 @@ export type OhchsDayCode =
 
 export type OhchsDelayMode = 'regular' | 'late-90' | 'late-2hr';
 
+const REMOVED_FREE_PERIOD_RE = /\b(?:senior\s+privileges?|study\s+hall)\b/i;
+
+/**
+ * Senior Privileges and Study Hall are open free time and should never clutter the calendar.
+ */
+export function isRemovedFreePeriodBlock(block: Pick<CalendarBlock, 'title'>): boolean {
+  return REMOVED_FREE_PERIOD_RE.test((block.title || '').trim());
+}
+
 interface PeriodTemplate {
   key: string;
   startTime: string;
@@ -45,20 +54,6 @@ export const OHCHS_BELL_SCHEDULES: Record<OhchsDayCode, PeriodTemplate[]> = {
       endTime: '10:31',
       title: 'Physics Honors · A203',
       detail: 'Period 02 · Mr. Otterson · Room A203',
-    },
-    {
-      key: 'p3',
-      startTime: '10:36',
-      endTime: '12:29',
-      title: 'Senior Privileges',
-      detail: 'Period 03 · Admin',
-    },
-    {
-      key: 'p4',
-      startTime: '12:34',
-      endTime: '13:52',
-      title: 'Senior Privileges',
-      detail: 'Period 04 · Admin',
     },
   ],
 
@@ -115,20 +110,6 @@ export const OHCHS_BELL_SCHEDULES: Record<OhchsDayCode, PeriodTemplate[]> = {
       title: 'Physics Honors · A203',
       detail: 'Period 02 · Mr. Otterson · Room A203',
     },
-    {
-      key: 'p3',
-      startTime: '10:06',
-      endTime: '11:44',
-      title: 'Senior Privileges',
-      detail: 'Period 03 · Admin',
-    },
-    {
-      key: 'p4',
-      startTime: '11:49',
-      endTime: '12:52',
-      title: 'Senior Privileges',
-      detail: 'Period 04 · Admin',
-    },
   ],
 
   'GREEN THURS': [
@@ -153,20 +134,6 @@ export const OHCHS_BELL_SCHEDULES: Record<OhchsDayCode, PeriodTemplate[]> = {
       title: 'Physics Honors · A203',
       detail: 'Period 02 · Mr. Otterson · Room A203',
     },
-    {
-      key: 'p3',
-      startTime: '10:50',
-      endTime: '12:35',
-      title: 'Senior Privileges',
-      detail: 'Period 03 · Admin',
-    },
-    {
-      key: 'p4',
-      startTime: '12:40',
-      endTime: '13:52',
-      title: 'Senior Privileges',
-      detail: 'Period 04 · Admin',
-    },
   ],
 
   'EN THURS': [
@@ -190,20 +157,6 @@ export const OHCHS_BELL_SCHEDULES: Record<OhchsDayCode, PeriodTemplate[]> = {
       endTime: '10:45',
       title: 'Physics Honors · A203',
       detail: 'Period 02 · Mr. Otterson · Room A203',
-    },
-    {
-      key: 'p3',
-      startTime: '10:50',
-      endTime: '12:35',
-      title: 'Senior Privileges',
-      detail: 'Period 03 · Admin',
-    },
-    {
-      key: 'p4',
-      startTime: '12:40',
-      endTime: '13:52',
-      title: 'Senior Privileges',
-      detail: 'Period 04 · Admin',
     },
   ],
 
@@ -305,20 +258,6 @@ export const OHCHS_BELL_SCHEDULES: Record<OhchsDayCode, PeriodTemplate[]> = {
       title: 'Physics Honors · A203',
       detail: 'Period 02 (90-Min Delay) · Mr. Otterson · Room A203',
     },
-    {
-      key: 'p3',
-      startTime: '11:20',
-      endTime: '12:36',
-      title: 'Senior Privileges',
-      detail: 'Period 03 (90-Min Delay) · Admin',
-    },
-    {
-      key: 'p4',
-      startTime: '12:50',
-      endTime: '13:52',
-      title: 'Senior Privileges',
-      detail: 'Period 04 (90-Min Delay) · Admin',
-    },
   ],
 
   'GOLD LATE 90 MINS': [
@@ -387,20 +326,6 @@ export const OHCHS_BELL_SCHEDULES: Record<OhchsDayCode, PeriodTemplate[]> = {
       endTime: '12:03',
       title: 'Physics Honors · A203',
       detail: 'Period 02 (2-Hr Delay) · Mr. Otterson · Room A203',
-    },
-    {
-      key: 'p3',
-      startTime: '12:10',
-      endTime: '13:00',
-      title: 'Senior Privileges',
-      detail: 'Period 03 (2-Hr Delay) · Admin',
-    },
-    {
-      key: 'p4',
-      startTime: '13:05',
-      endTime: '13:52',
-      title: 'Senior Privileges',
-      detail: 'Period 04 (2-Hr Delay) · Admin',
     },
   ],
 

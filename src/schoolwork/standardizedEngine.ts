@@ -555,12 +555,8 @@ function upsertInClassSection(notes: string | undefined, lines: string[]): strin
 }
 
 /**
- * Pure, idempotent reconciler that enforces:
- * 1. Class Entry Description + 6:00 PM Night-Before Alarm (`360 + classStartMins`),
- *    automatically disabling the alarm as soon as the linked HW block is marked `completed`!
- * 2. 2-Hour Missed-Window Auto-Rollover: If a `sch-hw-*` block is NOT marked done within
- *    2 hours after its scheduled `endTime`, moves it to the next available empty space /
- *    Senior Privileges (+30m home) / after-school (+30m home) slot!
+ * Schoolwork auto-pull is now strictly folder-only (Ideas class folders).
+ * Retained as a no-op export so existing callers never mutate or roll over calendar blocks.
  */
 export function reconcileSchoolworkLifecycle(params: {
   blocks: CalendarBlock[];
@@ -568,176 +564,7 @@ export function reconcileSchoolworkLifecycle(params: {
   nowMinutesOfDay: number;
   delaysByDate?: Record<string, { mode: OhchsDelayMode }>;
 }): { blocks: CalendarBlock[]; changed: boolean } {
-  const { blocks, todayIso, nowMinutesOfDay, delaysByDate = {} } = params;
-  let changed = false;
-
-  const workingBlocks = blocks.map((b) => ({ ...b }));
-
-  // STEP A: 2-Hour Unfinished Grace Window -> Rollover to next available day/slot
-  for (let i = 0; i < workingBlocks.length; i++) {
-    const blk = workingBlocks[i];
-    if (!blk.id.startsWith('sch-hw-') || blk.completed) continue;
-
-    const meta = parseHwMetaFromBlock(blk);
-    if (!meta) continue;
-
-    // Stop rolling if due date has already passed by more than 1 day
-    if (todayIso > addDays(meta.dueDate, 1)) continue;
-
-    const endMins = toMins(blk.endTime);
-    const isPastDay = blk.date < todayIso;
-    const isMissedTodayWindow =
-      blk.date === todayIso && nowMinutesOfDay >= endMins + 120; // 2 hours past endTime!
-
-    if (!isPastDay && !isMissedTodayWindow) continue;
-
-    const durationMins = Math.max(15, toMins(blk.endTime) - toMins(blk.startTime));
-
-    // Determine candidate dates:
-    // - If blk.date was a past day (< todayIso), try today first (after now + 10m), then tomorrow+
-    // - If blk.date was today and 2hr window expired, roll to tomorrow (addDays(todayIso, 1))+
-    const startSearchDate = isPastDay ? todayIso : addDays(blk.date, 1);
-
-    for (let offset = 0; offset <= 5; offset++) {
-      const candidateDate = addDays(startSearchDate, offset);
-      if (candidateDate > meta.dueDate) break;
-
-      const delayMode = delaysByDate[candidateDate]?.mode ?? 'regular';
-      let maxEndMins = 21 * 60 + 30;
-
-      if (candidateDate === meta.dueDate && meta.dueTiming !== 'end-of-day') {
-        const dueClass = hasCourseClassOnDate(candidateDate, meta.courseId, delayMode);
-        if (dueClass) {
-          maxEndMins = toMins(dueClass.startTime) - 10;
-        }
-      }
-
-      const minStartMins =
-        candidateDate === todayIso ? nowMinutesOfDay + 10 : undefined;
-
-      const nextSlot = findAvailableHomeworkSlotOnDate({
-        isoDate: candidateDate,
-        durationMins,
-        existingBlocks: workingBlocks,
-        ignoreBlockId: blk.id,
-        delayMode,
-        minStartMins,
-        maxEndMins,
-      });
-
-      if (nextSlot) {
-        if (
-          blk.date !== candidateDate ||
-          blk.startTime !== nextSlot.startTime ||
-          blk.endTime !== nextSlot.endTime
-        ) {
-          workingBlocks[i] = {
-            ...blk,
-            date: candidateDate,
-            startTime: nextSlot.startTime,
-            endTime: nextSlot.endTime,
-            spilloverCount: (blk.spilloverCount || 0) + 1,
-            updatedAt: new Date().toISOString(),
-          };
-          changed = true;
-        }
-        break;
-      }
-    }
-  }
-
-  // STEP B: Group all sch-hw-* assignments by (courseId + dueDate) and update the OHCHS Class Entry!
-  const hwByClassKey = new Map<
-    string,
-    Array<{ block: CalendarBlock; meta: ParsedHwMeta }>
-  >();
-
-  for (const blk of workingBlocks) {
-    const meta = parseHwMetaFromBlock(blk);
-    if (!meta) continue;
-    const key = `${meta.courseId}|${meta.dueDate}`;
-    const arr = hwByClassKey.get(key) ?? [];
-    arr.push({ block: blk, meta });
-    hwByClassKey.set(key, arr);
-  }
-
-  for (let i = 0; i < workingBlocks.length; i++) {
-    const blk = workingBlocks[i];
-    if (!blk.id.startsWith('ohchs-')) continue;
-
-    // Match ohchs-YYYY-MM-DD-p5 etc.
-    const idMatch = blk.id.match(/^ohchs-(\d{4}-\d{2}-\d{2})-([a-z0-9]+)$/i);
-    if (!idMatch) continue;
-    const [, blockDate, periodKey] = idMatch;
-
-    const matchedCourse = (Object.values(SCHOOL_COURSES) as CourseScheduleSpec[]).find(
-      (c) => c.periodKeys.includes(periodKey)
-    );
-    if (!matchedCourse) continue;
-
-    const dueItems = hwByClassKey.get(`${matchedCourse.id}|${blockDate}`);
-    const baseUserNotes = stripAutoDueSection(blk.notes);
-
-    if (!dueItems || dueItems.length === 0) {
-      // If previously had an auto-due section, clean it up cleanly
-      if (blk.notes && findAutoDueStartIndex(blk.notes) >= 0) {
-        workingBlocks[i] = {
-          ...blk,
-          notes: baseUserNotes || undefined,
-          alertOffsetMinutes: undefined,
-          updatedAt: new Date().toISOString(),
-        };
-        changed = true;
-      }
-      continue;
-    }
-
-    const anyUnfinished = dueItems.some((entry) => !entry.block.completed);
-    const bulletLines = dueItems.map((entry) => {
-      const strippedCourse = entry.block.title.replace(
-        /^\[(Eco|Lit|Pre-Calc|Physics)\]\s*/i,
-        ''
-      );
-      const isExam = /\b(test|exam|quiz)\b/i.test(strippedCourse);
-      const cleanName = strippedCourse.replace(/^Study:\s*/i, '').trim();
-      if (entry.block.completed) {
-        return `✓ ${cleanName}`;
-      }
-      return isExam ? `Test: ${cleanName}` : `Due: ${cleanName}`;
-    });
-
-    const nextNotes = [baseUserNotes, bulletLines.join('\n')]
-      .filter(Boolean)
-      .join('\n\n');
-
-    // Exact 6:00 PM (18:00) Night-Before Alarm calculation:
-    // Only set for today/future classes with unfinished items; never alarm on past days!
-    const nightBefore6pmOffset =
-      anyUnfinished && blockDate >= todayIso
-        ? 360 + toMins(blk.startTime)
-        : undefined;
-
-    if (
-      blk.notes !== nextNotes ||
-      blk.alertOffsetMinutes !== nightBefore6pmOffset
-    ) {
-      workingBlocks[i] = {
-        ...blk,
-        notes: nextNotes,
-        alertOffsetMinutes: nightBefore6pmOffset,
-        updatedAt: new Date().toISOString(),
-      };
-      changed = true;
-    }
-  }
-
-  if (changed) {
-    workingBlocks.sort((a, b) =>
-      a.date !== b.date ? a.date.localeCompare(b.date) : a.startTime.localeCompare(b.startTime)
-    );
-  }
-
-  return { blocks: workingBlocks, changed };
+  return { blocks: params.blocks, changed: false };
 }
 
 /**
@@ -958,15 +785,150 @@ function tryDeferLessUrgentBlockOnDate(params: {
   return movedAny;
 }
 
-/**
- * Merges newly extracted standardized assignments from Gemini into existing blocks & ideas,
- * applying the exact Module Audiobook (+20% buffer) rule, 1-hour Lab on Assigned Date rule,
- * 1-hour soonest-available non-overlapping Math/Lit/Physics homework rule,
- * Class Entry 6pm Night-Before Alarm rule, and 2-Hour Missed-Window Rollover rule.
- */
+const DEDUP_STOP_WORDS = new Set([
+  'the',
+  'and',
+  'for',
+  'with',
+  'from',
+  'into',
+  'onto',
+  'about',
+  'over',
+  'eco',
+  'lit',
+  'precalc',
+  'pre',
+  'calc',
+  'physics',
+  'study',
+  'read',
+  'reading',
+  'notes',
+  'note',
+  'homework',
+  'hw',
+  'assignment',
+  'class',
+  'inclass',
+  'part',
+  'unit',
+  'chapter',
+  'due',
+  'today',
+  'tomorrow',
+  'work',
+  'activity',
+  'sheet',
+  'worksheet',
+]);
+
+interface NormalizedSchoolworkSig {
+  core: string;
+  nums: string[];
+  words: string[];
+  isExam: boolean;
+  isReview: boolean;
+}
+
+function normalizeSchoolworkSignature(rawText: string): NormalizedSchoolworkSig {
+  const cleaned = (rawText || '')
+    .replace(/^\[[^\]]+\]\s*/g, '')
+    .replace(/^study:\s*/i, '')
+    .replace(/\(\s*in[\s-]?class\s*\)/gi, '')
+    .toLowerCase();
+  const isExam = /\b(test|exam|quiz|midterm|final)\b/i.test(cleaned);
+  const isReview = /\breview\b/i.test(cleaned);
+  const tokens = cleaned.split(/[^a-z0-9]+/).filter(Boolean);
+  const nums = tokens.filter((t) => /^\d+$/.test(t));
+  const words = Array.from(
+    new Set(
+      tokens.filter((t) => !/^\d+$/.test(t) && t.length >= 2 && !DEDUP_STOP_WORDS.has(t))
+    )
+  );
+  const core = tokens.filter((t) => !DEDUP_STOP_WORDS.has(t)).join(' ');
+  return { core, nums, words, isExam, isReview };
+}
+
+function extractClassroomAssignmentKey(text: string | undefined): string | null {
+  if (!text) return null;
+  const m = text.match(
+    /classroom\.google\.com\/(?:u\/\d+\/)?c\/[^/\s]+\/(?:a|m|sa)\/([A-Za-z0-9_-]+)/i
+  );
+  return m ? m[1] : null;
+}
+
+function areNumericTokensCompatible(a: string[], b: string[]): boolean {
+  if (a.length === 0 || b.length === 0) return true;
+  if (a.join(',') === b.join(',')) return true;
+  // Allow subset match ONLY when primary number matches (e.g., "Unit 2 Test" ['2'] vs "Unit 2 Part 1 Test" ['2','1'])
+  const shorter = a.length <= b.length ? a : b;
+  const longer = a.length <= b.length ? b : a;
+  if (shorter[0] !== longer[0]) return false;
+  const longerSet = new Set(longer);
+  return shorter.every((n) => longerSet.has(n));
+}
+
+function signaturesRepresentSameItem(
+  incoming: NormalizedSchoolworkSig,
+  existing: NormalizedSchoolworkSig
+): boolean {
+  // Never merge a Test/Quiz with a non-exam Review/Homework sheet (e.g. "Unit 2 Review" vs "Unit 2 Test")
+  if (incoming.isExam !== existing.isExam) {
+    return false;
+  }
+  if (incoming.isReview !== existing.isReview) {
+    return false;
+  }
+
+  if (incoming.core.length >= 4 && incoming.core === existing.core) {
+    return true;
+  }
+
+  if (!areNumericTokensCompatible(incoming.nums, existing.nums)) {
+    return false;
+  }
+
+  // Exact number-bearing match (e.g. "Lesson 6 Part 2" vs "Lesson 6 Exponential Modeling Part 2")
+  if (incoming.words.length === 0 || existing.words.length === 0) {
+    return (
+      incoming.nums.length > 0 &&
+      existing.nums.length > 0 &&
+      incoming.nums.join(',') === existing.nums.join(',')
+    );
+  }
+
+  const shorter =
+    incoming.words.length <= existing.words.length ? incoming.words : existing.words;
+  const longerSet = new Set(
+    incoming.words.length <= existing.words.length ? existing.words : incoming.words
+  );
+  const overlap = shorter.filter((w) => longerSet.has(w)).length;
+  const ratio = overlap / shorter.length;
+
+  // High token containment (e.g. "unit 2 test" inside "unit 2 part 1 test", or "lesson 6" + "exponential modeling")
+  if (shorter.length >= 2 && ratio >= 0.65 && overlap >= 2) {
+    return true;
+  }
+  // Single strong keyword + identical number (e.g. "lesson 6" + "part 2" vs "lesson 6" + "exponential modeling")
+  if (
+    incoming.nums.length > 0 &&
+    existing.nums.length > 0 &&
+    overlap >= 1 &&
+    ratio >= 0.5 &&
+    incoming.nums[0] === existing.nums[0]
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function isDismissedByUser(
   courseId: SchoolCourseId,
   slug: string,
+  title: string,
+  moduleNumbers: number[],
   dismissedBlockIds: Set<string>,
   dismissedIdeaIds: Set<string>
 ): boolean {
@@ -976,20 +938,8 @@ function isDismissedByUser(
     return true;
   }
 
-  // Also guard against minor Gemini slug variations on the SAME course (e.g. "unit-project-murder-mystery" vs "murder-mystery-project")
   const prefixBlock = `sch-hw-${courseId}-`;
   const prefixIdea = `sch-idea-${courseId}-`;
-  const STOP = new Set(['the', 'and', 'for', 'with', 'part', 'unit', 'notes', 'reading', 'homework', 'hw', 'assignment', 'study']);
-  const parseSlug = (s: string) => {
-    const tokens = s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-    const nums = tokens.filter((t) => /^\d+$/.test(t));
-    const words = tokens.filter((t) => !/^\d+$/.test(t) && t.length >= 3 && !STOP.has(t));
-    return { nums, words };
-  };
-
-  const cur = parseSlug(slug);
-  if (cur.words.length === 0 && cur.nums.length === 0) return false;
-
   const allDismissedSlugs: string[] = [];
   for (const id of dismissedBlockIds) {
     if (id.startsWith(prefixBlock)) allDismissedSlugs.push(id.slice(prefixBlock.length));
@@ -998,19 +948,93 @@ function isDismissedByUser(
     if (id.startsWith(prefixIdea)) allDismissedSlugs.push(id.slice(prefixIdea.length));
   }
 
+  const incomingSig = normalizeSchoolworkSignature(`${title} ${slug}`);
+
   for (const dSlug of allDismissedSlugs) {
-    const prev = parseSlug(dSlug);
-    // Numeric identifiers (e.g. Lesson 7 vs Lesson 8, Module 15 vs 17) must match exactly
-    if (cur.nums.join(',') !== prev.nums.join(',')) continue;
-    if (cur.words.length === 0 || prev.words.length === 0) continue;
-    const prevSet = new Set(prev.words);
-    const overlap = cur.words.filter((w) => prevSet.has(w)).length;
-    const minLen = Math.min(cur.words.length, prev.words.length);
-    if (minLen >= 2 && overlap / minLen >= 0.75) {
+    if (courseId === 'eco' && moduleNumbers.length > 0 && !incomingSig.isExam) {
+      const dismissedMods = resolveEcoModuleNumbers({ title: dSlug.replace(/-/g, ' ') });
+      if (dismissedMods.some((m) => moduleNumbers.includes(m))) {
+        return true;
+      }
+    }
+    const prevSig = normalizeSchoolworkSignature(dSlug.replace(/-/g, ' '));
+    if (signaturesRepresentSameItem(incomingSig, prevSig)) {
       return true;
     }
   }
   return false;
+}
+
+function findMatchingExistingCourseIdea(params: {
+  courseId: SchoolCourseId;
+  resolvedFolder: string;
+  ideaId: string;
+  slug: string;
+  title: string;
+  moduleNumbers: number[];
+  sourceUrl?: string;
+  existingIdeas: IdeaItem[];
+}): IdeaItem | undefined {
+  const {
+    courseId,
+    resolvedFolder,
+    ideaId,
+    slug,
+    title,
+    moduleNumbers,
+    sourceUrl,
+    existingIdeas,
+  } = params;
+
+  const exact = existingIdeas.find((i) => i.id === ideaId);
+  if (exact) return exact;
+
+  const ideaPrefix = `sch-idea-${courseId}-`;
+  const incomingSig = normalizeSchoolworkSignature(`${title} ${slug}`);
+  const incomingClassroomKey = extractClassroomAssignmentKey(sourceUrl);
+
+  for (const idea of existingIdeas) {
+    const belongsToCourse =
+      idea.id.startsWith(ideaPrefix) ||
+      idea.project.toLowerCase() === resolvedFolder.toLowerCase();
+    if (!belongsToCourse) continue;
+
+    // 1. Same Google Classroom assignment URL key
+    if (incomingClassroomKey) {
+      const existingKey = extractClassroomAssignmentKey(idea.notes);
+      if (existingKey && existingKey === incomingClassroomKey) {
+        return idea;
+      }
+    }
+
+    // 2. Eco module numbers overlap (prevents "Modules 17 & 18", "Modules 17 & 18 Notes", "Modules 17 & 18 Reading" duplicates!)
+    const idSlugPart = idea.id.startsWith(ideaPrefix)
+      ? idea.id.slice(ideaPrefix.length).replace(/-/g, ' ')
+      : '';
+    const existingSig = normalizeSchoolworkSignature(`${idea.title} ${idSlugPart}`);
+
+    if (
+      courseId === 'eco' &&
+      moduleNumbers.length > 0 &&
+      !incomingSig.isExam &&
+      !existingSig.isExam
+    ) {
+      const existingMods = resolveEcoModuleNumbers({
+        title: `${idea.title} ${idSlugPart}`,
+        contextDetails: idea.notes,
+      });
+      if (existingMods.some((m) => moduleNumbers.includes(m))) {
+        return idea;
+      }
+    }
+
+    // 3. Semantic title/slug signature match (strict on numbers & exam vs review!)
+    if (signaturesRepresentSameItem(incomingSig, existingSig)) {
+      return idea;
+    }
+  }
+
+  return undefined;
 }
 
 const COURSE_FOLDER_MATCHERS: Record<SchoolCourseId, RegExp> = {
@@ -1025,7 +1049,7 @@ const COURSE_FOLDER_MATCHERS: Record<SchoolCourseId, RegExp> = {
  * a folder (e.g. "AP Env Science" -> "Environmental Science" or "AP Pre-Calc" -> "Math"),
  * future syncs automatically follow the renamed folder and NEVER recreate the old folder name!
  */
-function resolveCourseProjectFolder(
+export function resolveCourseProjectFolder(
   courseId: SchoolCourseId,
   existingProjects: string[],
   existingIdeas: IdeaItem[]
@@ -1056,6 +1080,69 @@ function resolveCourseProjectFolder(
   return SCHOOL_COURSES[courseId].projectFolder;
 }
 
+/**
+ * Builds a concise summary of items already in this class folder (both active and archived/completed)
+ * plus deleted slugs, so Gemini skips them before returning results.
+ */
+export function buildExistingCourseContextForAi(params: {
+  courseId: SchoolCourseId;
+  existingIdeas: IdeaItem[];
+  existingProjects: string[];
+  dismissedIdeaIds?: Set<string>;
+}): string {
+  const { courseId, existingIdeas, existingProjects, dismissedIdeaIds = new Set() } = params;
+  const folder = resolveCourseProjectFolder(courseId, existingProjects, existingIdeas);
+  const ideaPrefix = `sch-idea-${courseId}-`;
+
+  const activeTitles: string[] = [];
+  const completedTitles: string[] = [];
+
+  for (const idea of existingIdeas) {
+    const belongs =
+      idea.id.startsWith(ideaPrefix) ||
+      idea.project.toLowerCase() === folder.toLowerCase();
+    if (!belongs) continue;
+    const label = idea.title.trim();
+    if (!label) continue;
+    if (idea.status === 'completed') {
+      completedTitles.push(label);
+    } else {
+      activeTitles.push(label);
+    }
+  }
+
+  for (const id of dismissedIdeaIds) {
+    if (id.startsWith(ideaPrefix)) {
+      completedTitles.push(id.slice(ideaPrefix.length).replace(/-/g, ' '));
+    }
+  }
+
+  const lines: string[] = [];
+  if (activeTitles.length > 0) {
+    lines.push(
+      `Already active in "${folder}" folder (DO NOT add again): ${activeTitles
+        .slice(0, 30)
+        .join(' | ')}`
+    );
+  }
+  if (completedTitles.length > 0) {
+    lines.push(
+      `Already completed/archived by student (NEVER bring these up again): ${completedTitles
+        .slice(-45)
+        .join(' | ')}`
+    );
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Pragmatic Folder-Only Schoolwork Sync:
+ * - Adds new upcoming due-date assignments, tests/quizzes, labs, and in-class items ONLY to
+ *   each class's folder in Ideas (NEVER creates calendar blocks and NEVER edits OHCHS class blocks).
+ * - If an item matches ANY already-active note, ANY completed/archived note, or ANY deleted
+ *   tombstone for that class (exact or semantic/module match), it is skipped permanently so the AI
+ *   never duplicates items or brings back completed work.
+ */
 export function applyExtractedAssignmentsToSchedule(params: {
   assignments: StandardizedExtractedAssignment[];
   existingBlocks: CalendarBlock[];
@@ -1084,23 +1171,16 @@ export function applyExtractedAssignmentsToSchedule(params: {
     existingProjects,
     audiobookTracks = APES_AUDIOBOOK_TRACKS,
     todayIso,
-    nowMinutesOfDay,
-    delaysByDate = {},
     dismissedBlockIds = new Set<string>(),
     dismissedIdeaIds = new Set<string>(),
   } = params;
 
-  const workingBlocks = existingBlocks.map((b) => ({ ...b }));
   const workingIdeas = existingIdeas.map((i) => ({ ...i }));
   const neededProjects = new Set<string>(existingProjects);
-  const removedBlockIds: string[] = [];
-  const inClassLinesByClassKey = new Map<string, string[]>();
-  const inClassLinksByClassKey = new Map<string, Array<{ label: string; url: string }>>();
 
   let addedCount = 0;
-  let updatedCount = 0;
 
-  // Schedule earliest-due assignments first so urgent items claim the soonest open slots cleanly
+  // Process earliest-due items first so priority order in the class folder is chronological
   const sortedAssignments = [...assignments].sort((a, b) =>
     (a.dueDate || '').localeCompare(b.dueDate || '')
   );
@@ -1109,402 +1189,146 @@ export function applyExtractedAssignmentsToSchedule(params: {
     const course = SCHOOL_COURSES[item.courseId];
     if (!course || !item.dueDate) continue;
 
-    // Keep last 14 days of past data + all upcoming items so history is visible on the calendar
-    if (item.dueDate < addDays(todayIso, -14)) continue;
+    // Folder-only pragmatic rule: skip past-due or already-turned-in items so folders stay focused on active work
+    if (item.dueDate < todayIso || Boolean(item.isCompleted)) {
+      continue;
+    }
 
-    const blockId = `sch-hw-${item.courseId}-${item.slug}`;
     const ideaId = `sch-idea-${item.courseId}-${item.slug}`;
-
-    // Respect manual user deletions! If the user deleted this block or idea in Intuition, NEVER add it back.
-    if (isDismissedByUser(item.courseId, item.slug, dismissedBlockIds, dismissedIdeaIds)) {
-      continue;
-    }
-
-    const isPastItem = item.dueDate < todayIso;
-    const isAlreadyDone = Boolean(item.isCompleted) || isPastItem;
-    const isTestOrQuiz = item.category === 'test' || item.category === 'quiz';
-    const isStrictlyInClass =
-      !isTestOrQuiz &&
-      (item.workLocation === 'in-class' || item.dueTiming === 'in-class');
-
-    // ------------------------------------------------------------------
-    // CASE 1: Strictly IN-CLASS work (e.g., Lit in-class essay/activity)
-    // Attach directly onto the OHCHS class entry — DO NOT create a home HW block!
-    // ------------------------------------------------------------------
-    if (isStrictlyInClass) {
-      // Remove any previously created home HW block if an earlier sync misclassified it
-      const staleIdx = workingBlocks.findIndex((b) => b.id === blockId);
-      if (staleIdx >= 0) {
-        workingBlocks.splice(staleIdx, 1);
-        removedBlockIds.push(blockId);
-        updatedCount++;
-      }
-
-      const key = `${item.courseId}|${item.dueDate}`;
-      const list = inClassLinesByClassKey.get(key) ?? [];
-      const shortTitle = cleanAssignmentTitle(item.title, item.courseId);
-      const cleanInClassDetails = cleanNoteBody(item.contextDetails, '', shortTitle);
-      const snippet = cleanInClassDetails
-        ? ` — ${truncateClean(cleanInClassDetails, 130)}`
-        : '';
-      const line = isAlreadyDone
-        ? `• ✓ ${shortTitle}${snippet}`
-        : `• ${shortTitle}${snippet}`;
-      if (!list.includes(line)) {
-        list.push(line);
-        inClassLinesByClassKey.set(key, list);
-      }
-      if (item.sourceUrl) {
-        const lk = inClassLinksByClassKey.get(key) ?? [];
-        if (!lk.some((x) => x.url === item.sourceUrl)) {
-          lk.push({ label: truncateClean(shortTitle, 34), url: item.sourceUrl });
-          inClassLinksByClassKey.set(key, lk);
-        }
-      }
-
-      // Also keep a clean reference note in the course folder (following user folder renames!)
-      const resolvedFolder = resolveCourseProjectFolder(
-        item.courseId,
-        existingProjects,
-        workingIdeas
-      );
-      neededProjects.add(resolvedFolder);
-      const inClassTitle = `[${course.shortName}] ${shortTitle} (In class)`;
-      const inClassNotes = [
-        cleanInClassDetails || shortTitle,
-        `In class ${formatFriendlyShortDate(item.dueDate)} · ${course.teacher}`,
-      ]
-        .filter(Boolean)
-        .join('\n\n');
-
-      const existingIdeaIdx = workingIdeas.findIndex((i) => i.id === ideaId);
-      if (existingIdeaIdx >= 0) {
-        workingIdeas[existingIdeaIdx] = {
-          ...workingIdeas[existingIdeaIdx],
-          title: inClassTitle,
-          startingStep: item.startingStep,
-          notes: inClassNotes,
-          status: isAlreadyDone ? 'completed' : workingIdeas[existingIdeaIdx].status,
-          updatedAt: new Date().toISOString(),
-        };
-      } else {
-        const folderCount = workingIdeas.filter(
-          (i) => i.project === resolvedFolder && i.status !== 'completed'
-        ).length;
-        workingIdeas.push({
-          id: ideaId,
-          project: resolvedFolder,
-          priorityRank: folderCount + 1,
-          title: inClassTitle,
-          startingStep: item.startingStep,
-          notes: inClassNotes,
-          isBottleneck: false,
-          status: isAlreadyDone ? 'completed' : 'active',
-          estimatedMinutes: 0,
-          createdAt: item.assignedDate || todayIso,
-          updatedAt: new Date().toISOString(),
-        });
-        addedCount++;
-      }
-      continue;
-    }
-
-    // ------------------------------------------------------------------
-    // CASE 2: Homework, Labs, Eco Modules, or Study Prep for a Test/Quiz
-    // ------------------------------------------------------------------
-    let durationMinutes = Math.max(20, Math.min(180, item.fallbackMinutes || 60));
-    let durationOriginNote = '';
+    const shortTitle = cleanAssignmentTitle(item.title, item.courseId);
     const resolvedEcoModules =
       item.courseId === 'eco' ? resolveEcoModuleNumbers(item) : [];
 
-    // Build structured 1-tap pill links (keeps Notes text completely free of raw URL clutter!)
-    const blockLinks: Array<{ label: string; url: string }> = [];
-    const seenLinkUrls = new Set<string>();
-    const addBlockLink = (label: string, url: string | undefined) => {
-      const clean = (url || '').trim().replace(/[.,;:!?]+$/, '');
-      if (!clean || !/^https?:\/\//i.test(clean) || seenLinkUrls.has(clean)) return;
-      seenLinkUrls.add(clean);
-      blockLinks.push({ label, url: clean });
-    };
-
-    if (item.courseId === 'eco' && resolvedEcoModules.length > 0) {
-      for (const m of resolvedEcoModules) {
-        addBlockLink(`Module ${m} Audiobook`, `${APES_AUDIOBOOK_WEBSITE_BASE}/?module=${m}`);
-      }
+    // 1. Respect manual deletions (tombstones) — exact or semantic/module match
+    if (
+      isDismissedByUser(
+        item.courseId,
+        item.slug,
+        shortTitle,
+        resolvedEcoModules,
+        dismissedBlockIds,
+        dismissedIdeaIds
+      )
+    ) {
+      continue;
     }
-    // Also lift any inline Google Docs / resource links out of teacher descriptions into clean pills
-    const embeddedUrls = `${item.contextDetails || ''} ${item.startingStep || ''}`.match(
-      /https?:\/\/[^\s)<>\]"']+/gi
+
+    const resolvedFolder = resolveCourseProjectFolder(
+      item.courseId,
+      Array.from(neededProjects),
+      workingIdeas
     );
-    for (const rawUrl of embeddedUrls ?? []) {
-      addBlockLink(labelForSourceUrl(rawUrl), rawUrl);
-    }
-    if (item.sourceUrl) {
-      addBlockLink(labelForSourceUrl(item.sourceUrl), item.sourceUrl);
+
+    // 2. Respect ALL existing items in the class folder — BOTH active AND completed/archived!
+    //    If marked done (in Complete/Archive) or already present in the folder, NEVER add it again!
+    const existingMatch = findMatchingExistingCourseIdea({
+      courseId: item.courseId,
+      resolvedFolder,
+      ideaId,
+      slug: item.slug,
+      title: shortTitle,
+      moduleNumbers: resolvedEcoModules,
+      sourceUrl: item.sourceUrl,
+      existingIdeas: workingIdeas,
+    });
+    if (existingMatch) {
+      continue;
     }
 
-    // Only include a duration explanation when it's a calculated Eco Audiobook length
-    // (skip obvious boilerplate like "Standard 1-hour math block" on every 60m event!)
-    if (item.category === 'lab') {
-      durationMinutes = 60;
-    } else if (item.courseId === 'eco' && resolvedEcoModules.length > 0) {
+    neededProjects.add(resolvedFolder);
+
+    const isTestOrQuiz = item.category === 'test' || item.category === 'quiz';
+    const isInClass =
+      !isTestOrQuiz &&
+      (item.workLocation === 'in-class' || item.dueTiming === 'in-class');
+
+    // Compute realistic duration hint (used if the student decides to place it on their calendar later)
+    let estimatedMinutes = isInClass ? 30 : Math.max(20, Math.min(180, item.fallbackMinutes || 60));
+    let durationOriginNote = '';
+    if (item.courseId === 'eco' && resolvedEcoModules.length > 0 && !isInClass) {
       const audioCalc = computeEcoModulesDurationWithBuffer(
         resolvedEcoModules,
         audiobookTracks,
         1.2
       );
       if (audioCalc) {
-        durationMinutes = audioCalc.bufferedMinutes;
+        estimatedMinutes = audioCalc.bufferedMinutes;
         durationOriginNote = audioCalc.breakdownLabel;
       }
-    } else if (isTestOrQuiz) {
-      durationMinutes = 60;
-    } else if (
-      item.courseId === 'precalc' ||
-      item.courseId === 'lit' ||
-      item.courseId === 'physics'
-    ) {
-      durationMinutes = 60;
     }
 
-    // Compute Earliest Eligible Start Date:
-    // - Past items (last 14 days): place on their real historical class/assigned day before dueDate
-    // - Current/upcoming Math, Lit, Physics (or any Test/Quiz study prep): soonest available starting today
-    // - Eco Labs: assignedDate (or closest prior Eco class)
-    // - Eco Modules/HW: closest prior Eco class date before dueDate
-    let searchStartDate: string;
-    if (isPastItem) {
-      searchStartDate =
-        item.assignedDate &&
-        /^\d{4}-\d{2}-\d{2}$/.test(item.assignedDate) &&
-        item.assignedDate <= item.dueDate
-          ? item.assignedDate
-          : findClosestPriorCourseClassDate(item.dueDate, item.courseId);
-    } else if (
-      isTestOrQuiz ||
-      item.courseId === 'precalc' ||
-      item.courseId === 'lit' ||
-      item.courseId === 'physics'
-    ) {
-      const assignedIso =
-        item.assignedDate && /^\d{4}-\d{2}-\d{2}$/.test(item.assignedDate)
-          ? item.assignedDate
-          : todayIso;
-      searchStartDate = assignedIso > todayIso ? assignedIso : todayIso;
-    } else if (item.category === 'lab') {
-      searchStartDate =
-        item.assignedDate && /^\d{4}-\d{2}-\d{2}$/.test(item.assignedDate)
-          ? item.assignedDate
-          : findClosestPriorCourseClassDate(item.dueDate, item.courseId);
-    } else {
-      searchStartDate = findClosestPriorCourseClassDate(item.dueDate, item.courseId);
-    }
-
-    const blockAutoMeta = {
-      courseId: item.courseId,
-      dueDate: item.dueDate,
-      dueTiming: item.dueTiming,
-      slug: item.slug,
-    };
-    const shortTitle = cleanAssignmentTitle(item.title, item.courseId);
-    const friendlyDue = formatFriendlyShortDate(item.dueDate);
-    const dueLabel = isTestOrQuiz
-      ? `Test ${friendlyDue} · ${course.teacher}`
-      : `Due ${friendlyDue} · ${course.teacher}`;
-    const cleanBodyText = cleanNoteBody(item.contextDetails, item.startingStep, shortTitle);
-
-    const buildNotesForDuration = (actualBlockMins?: number) => {
-      let durNote = durationOriginNote;
-      // Keep the note's minute count 100% consistent with the block's scheduled length
-      if (
-        durNote &&
-        actualBlockMins &&
-        actualBlockMins !== durationMinutes &&
-        item.courseId === 'eco'
-      ) {
-        durNote = `${actualBlockMins} min = live audiobook sheet length + 20% buffer for pausing & notes`;
-      }
-      return [cleanBodyText, dueLabel, durNote].filter(Boolean).join('\n\n');
+    // Gather clean helpful links (Eco audiobook links + Google Classroom detail link)
+    const linkLines: string[] = [];
+    const seenUrls = new Set<string>();
+    const addLinkLine = (label: string, url: string | undefined) => {
+      const clean = (url || '').trim().replace(/[.,;:!?]+$/, '');
+      if (!clean || !/^https?:\/\//i.test(clean) || seenUrls.has(clean)) return;
+      seenUrls.add(clean);
+      linkLines.push(`${label}: ${clean}`);
     };
 
-    const titlePrefix = isTestOrQuiz && !/^study\b/i.test(shortTitle) ? 'Study: ' : '';
-    const blockTitle = `[${course.shortName}] ${titlePrefix}${shortTitle}`;
-    const cleanStartingStep = cleanNoteBody(item.startingStep, '', shortTitle) || shortTitle;
-
-    // Upsert Block (preserving user manual edits to date/startTime/endTime/completed!)
-    const existingIdx = workingBlocks.findIndex((b) => b.id === blockId);
-    let finalBlockNotes = buildNotesForDuration();
-    if (existingIdx >= 0) {
-      const prev = workingBlocks[existingIdx];
-      const prevDur = Math.max(15, toMins(prev.endTime) - toMins(prev.startTime));
-      finalBlockNotes = buildNotesForDuration(prevDur);
-      const nextCompleted = prev.completed || isAlreadyDone;
-      const linksChanged = JSON.stringify(prev.links || []) !== JSON.stringify(blockLinks);
-      const metaChanged = JSON.stringify(prev.autoMeta || null) !== JSON.stringify(blockAutoMeta);
-      const hintChanged = prev.startingStepHint !== undefined;
-      if (
-        prev.title !== blockTitle ||
-        prev.notes !== finalBlockNotes ||
-        prev.completed !== nextCompleted ||
-        linksChanged ||
-        metaChanged ||
-        hintChanged
-      ) {
-        workingBlocks[existingIdx] = {
-          ...prev,
-          title: blockTitle,
-          completed: nextCompleted,
-          startingStepHint: undefined,
-          notes: finalBlockNotes,
-          links: blockLinks.length ? blockLinks : undefined,
-          autoMeta: blockAutoMeta,
-          updatedAt: new Date().toISOString(),
-        };
-        updatedCount++;
+    if (item.courseId === 'eco' && resolvedEcoModules.length > 0) {
+      for (const m of resolvedEcoModules) {
+        addLinkLine(`Module ${m} Audiobook`, `${APES_AUDIOBOOK_WEBSITE_BASE}/?module=${m}`);
       }
-    } else {
-      // If this item is due soon (today/tomorrow) and a less-urgent auto-block due LATER
-      // is sitting on `searchStartDate`, defer the less-urgent block first so urgent tests/HW get tonight!
-      if (!isAlreadyDone && item.dueDate <= addDays(todayIso, 1)) {
-        tryDeferLessUrgentBlockOnDate({
-          targetDate: searchStartDate,
-          urgentDueDate: item.dueDate,
-          workingBlocks,
-          todayIso,
-          nowMinutesOfDay,
-          delaysByDate,
-        });
-      }
-
-      const placed = findSoonestNonOverlappingHomeworkSlot({
-        startDate: searchStartDate,
-        dueDate: item.dueDate,
-        courseId: item.courseId,
-        dueTiming: item.dueTiming,
-        durationMins: durationMinutes,
-        existingBlocks: workingBlocks,
-        todayIso,
-        nowMinutesOfDay,
-        delaysByDate,
-      });
-
-      const promptAtStart =
-        !isAlreadyDone &&
-        (isTestOrQuiz ||
-          item.courseId === 'precalc' ||
-          item.courseId === 'lit' ||
-          item.courseId === 'physics');
-
-      workingBlocks.push({
-        id: blockId,
-        date: placed.date,
-        startTime: placed.startTime,
-        endTime: placed.endTime,
-        title: blockTitle,
-        kind: 'goal-session',
-        completed: isAlreadyDone,
-        whyCategory: 'School',
-        customColor: course.color,
-        ...(promptAtStart ? { alertOffsetMinutes: 0 } : {}),
-        assignedIdeaId: ideaId,
-        notes: finalBlockNotes,
-        ...(blockLinks.length ? { links: blockLinks } : {}),
-        autoMeta: blockAutoMeta,
-        updatedAt: new Date().toISOString(),
-      });
-      addedCount++;
     }
-
-    // Upsert Idea in Course Folder (automatically following any folder renames!)
-    const resolvedFolder = resolveCourseProjectFolder(
-      item.courseId,
-      existingProjects,
-      workingIdeas
+    const embeddedUrls = `${item.contextDetails || ''} ${item.startingStep || ''}`.match(
+      /https?:\/\/[^\s)<>\]"']+/gi
     );
-    neededProjects.add(resolvedFolder);
-    const existingIdeaIdx = workingIdeas.findIndex((i) => i.id === ideaId);
-    const linkedBlock = workingBlocks.find((b) => b.id === blockId);
-    const isDone = Boolean(linkedBlock?.completed);
-
-    if (existingIdeaIdx >= 0) {
-      workingIdeas[existingIdeaIdx] = {
-        ...workingIdeas[existingIdeaIdx],
-        title: blockTitle,
-        startingStep: cleanStartingStep,
-        notes: finalBlockNotes,
-        estimatedMinutes: durationMinutes,
-        status: isDone ? 'completed' : workingIdeas[existingIdeaIdx].status,
-        updatedAt: new Date().toISOString(),
-      };
-    } else {
-      const folderCount = workingIdeas.filter(
-        (i) => i.project === resolvedFolder && i.status !== 'completed'
-      ).length;
-      workingIdeas.push({
-        id: ideaId,
-        project: resolvedFolder,
-        priorityRank: folderCount + 1,
-        title: blockTitle,
-        startingStep: cleanStartingStep,
-        notes: finalBlockNotes,
-        isBottleneck: item.category === 'lab' || isTestOrQuiz,
-        status: isDone ? 'completed' : 'active',
-        estimatedMinutes: durationMinutes,
-        createdAt: item.assignedDate || todayIso,
-        updatedAt: new Date().toISOString(),
-      });
+    for (const rawUrl of embeddedUrls ?? []) {
+      addLinkLine(labelForSourceUrl(rawUrl), rawUrl);
     }
-  }
-
-  // Attach any strictly IN-CLASS work directly onto the matching OHCHS class blocks
-  if (inClassLinesByClassKey.size > 0) {
-    for (let i = 0; i < workingBlocks.length; i++) {
-      const blk = workingBlocks[i];
-      if (!blk.id.startsWith('ohchs-')) continue;
-      const idMatch = blk.id.match(/^ohchs-(\d{4}-\d{2}-\d{2})-([a-z0-9]+)$/i);
-      if (!idMatch) continue;
-      const [, blockDate, periodKey] = idMatch;
-      const matchedCourse = (Object.values(SCHOOL_COURSES) as CourseScheduleSpec[]).find((c) =>
-        c.periodKeys.includes(periodKey)
-      );
-      if (!matchedCourse) continue;
-
-      const lines = inClassLinesByClassKey.get(`${matchedCourse.id}|${blockDate}`);
-      if (!lines || lines.length === 0) continue;
-
-      const nextNotes = upsertInClassSection(blk.notes, lines);
-      const nextLinks = inClassLinksByClassKey.get(`${matchedCourse.id}|${blockDate}`) ?? [];
-      const mergedLinks = [...(blk.links ?? [])];
-      for (const lk of nextLinks) {
-        if (!mergedLinks.some((x) => x.url === lk.url)) mergedLinks.push(lk);
-      }
-      const linksChanged = JSON.stringify(blk.links ?? []) !== JSON.stringify(mergedLinks);
-      if (blk.notes !== nextNotes || linksChanged) {
-        workingBlocks[i] = {
-          ...blk,
-          notes: nextNotes,
-          ...(mergedLinks.length ? { links: mergedLinks } : {}),
-          updatedAt: new Date().toISOString(),
-        };
-        updatedCount++;
-      }
+    if (item.sourceUrl) {
+      addLinkLine(labelForSourceUrl(item.sourceUrl), item.sourceUrl);
     }
-  }
 
-  // Run Lifecycle Reconciler (handles past assignedDate rollover + Class Entry 6pm Night-Before Alarm!)
-  const reconciled = reconcileSchoolworkLifecycle({
-    blocks: workingBlocks,
-    todayIso,
-    nowMinutesOfDay,
-    delaysByDate,
-  });
+    const friendlyDate = formatFriendlyShortDate(item.dueDate);
+    const kindDateHeader = isInClass
+      ? `In class · ${friendlyDate}`
+      : item.category === 'quiz'
+      ? `Quiz · ${friendlyDate}`
+      : item.category === 'test'
+      ? `Test · ${friendlyDate}`
+      : `Due · ${friendlyDate}`;
+
+    const cleanBodyText = cleanNoteBody(item.contextDetails, item.startingStep, shortTitle);
+    const cleanStartingStep = cleanNoteBody(item.startingStep, '', shortTitle) || shortTitle;
+    const noteTitle = isInClass ? `${shortTitle} (In class)` : shortTitle;
+    const noteBody = [
+      `${kindDateHeader} · ${course.teacher}`,
+      cleanBodyText,
+      durationOriginNote,
+      linkLines.length > 0 ? linkLines.join('\n') : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const folderActiveCount = workingIdeas.filter(
+      (i) => i.project === resolvedFolder && i.status !== 'completed'
+    ).length;
+
+    workingIdeas.push({
+      id: ideaId,
+      project: resolvedFolder,
+      priorityRank: folderActiveCount + 1,
+      title: noteTitle,
+      startingStep: cleanStartingStep,
+      notes: noteBody,
+      isBottleneck: item.category === 'lab' || isTestOrQuiz,
+      status: 'active',
+      estimatedMinutes,
+      createdAt: item.assignedDate || todayIso,
+      updatedAt: new Date().toISOString(),
+    });
+    addedCount++;
+  }
 
   return {
-    blocks: reconciled.blocks,
+    blocks: existingBlocks,
     ideas: workingIdeas,
     projects: Array.from(neededProjects),
-    removedBlockIds,
+    removedBlockIds: [],
     addedCount,
-    updatedCount,
+    updatedCount: 0,
   };
 }

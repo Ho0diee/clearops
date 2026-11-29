@@ -40,11 +40,11 @@ export interface FindEmptySpacesOptions {
   requireFullFit?: boolean;
 }
 
-const SENIOR_PRIV_RE = /\bsenior\s+privileges?\b/i;
+const REMOVED_FREE_PERIOD_RE = /\b(?:senior\s+privileges?|study\s+hall)\b/i;
 const LEGACY_PLACEHOLDER_RE = /^(?:empty\s+zone\s*[—-]\s*)?(?:open\s+focus\s+slot|reclaimed\s+focus\s+slot|empty\s+zone)(?:\s*\(spilled\s+over\))?$/i;
 
 export function isSeniorPrivilegesBlock(b: CalendarBlock): boolean {
-  return SENIOR_PRIV_RE.test(b.title.trim());
+  return REMOVED_FREE_PERIOD_RE.test(b.title.trim());
 }
 
 export function isLegacyEmptyZonePlaceholder(b: CalendarBlock): boolean {
@@ -269,8 +269,8 @@ export function findAvailableEmptySpaces(opts: FindEmptySpacesOptions): EmptySpa
             startMin: candStart,
             endMin: fittedEnd,
             windowMinutes: avail,
-            source: win.source,
-            label: win.source === 'senior-privileges' ? 'Senior Privileges' : 'Open space',
+            source: 'open-space',
+            label: 'Open space',
           });
         };
 
@@ -397,14 +397,11 @@ export function findEarliestOpenSlotForDay(opts: {
     if (fullFit) {
       const start = fullFit.start;
       const end = start + desiredDur;
-      const inSP = seniorPrivMerged.some(
-        (sp) => getOverlapMinutes({ start, end }, sp) >= Math.min(desiredDur, 20)
-      );
       return {
         startTime: fromMinutes(start),
         endTime: fromMinutes(end),
-        label: inSP ? 'Senior Privileges' : 'Earliest open slot',
-        source: inSP ? 'senior-privileges' : 'open-space',
+        label: 'Earliest open slot',
+        source: 'open-space',
       };
     }
 

@@ -3,6 +3,7 @@ import {
   Bookmark,
   CheckCircle2,
   Copy,
+  Eraser,
   ExternalLink,
   Eye,
   Play,
@@ -254,7 +255,7 @@ export const SchoolworkAutomationCard: React.FC = () => {
     }
   };
 
-  const handleRunRolloverNow = async () => {
+  const handleSyncFoldersNow = async () => {
     setBusy(true);
     try {
       const resp = await fetch(`${apiBase}/api/schoolwork/run`, {
@@ -264,10 +265,40 @@ export const SchoolworkAutomationCard: React.FC = () => {
       });
       const data = await resp.json();
       if (data.ok) {
-        actions.showToast(`Vercel Check OK: ${data.summary || 'Up to date'}`);
+        if (data.addedCount > 0) {
+          await actions.syncNow();
+        }
+        actions.showToast(`Folder Sync OK: ${data.summary || 'Up to date'}`);
         await loadStatus();
       } else {
         actions.showToast(data.error || 'Sync check failed');
+      }
+    } catch {
+      actions.showToast('Could not reach Vercel schoolwork endpoint');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCleanCalendarOnly = async () => {
+    const confirmed = window.confirm(
+      'Remove old auto-added homework blocks and auto-injected class notes from your calendar? All class folder notes, completed items, and personal events will stay untouched.'
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    try {
+      const resp = await fetch(`${apiBase}/api/schoolwork/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'clean-calendar-only' }),
+      });
+      const data = await resp.json();
+      if (data.ok) {
+        await actions.syncNow();
+        actions.showToast(data.summary || 'Cleaned old auto-added calendar items');
+        await loadStatus();
+      } else {
+        actions.showToast(data.error || 'Calendar cleanup failed');
       }
     } catch {
       actions.showToast('Could not reach Vercel schoolwork endpoint');
@@ -356,12 +387,12 @@ export const SchoolworkAutomationCard: React.FC = () => {
   return (
     <Card>
       <CardHeader
-        title="Schoolwork Auto-Extractor (Vercel · Direct Bookmark)"
-        subtitle="1-click bookmark posts straight to airbnb710.com (zero local server needed) — Audiobook +20% buffer, 1hr Labs, 6pm night-before class alarms & 2hr rollovers."
+        title="Schoolwork Auto-Pull (Folder-Only · Ideas)"
+        subtitle="Adds upcoming due dates, tests, and in-class items directly into each class folder in Ideas (never edits your calendar). Completed items are never brought back."
         action={
           <div className="ops-row">
             <Badge tone={isReady ? 'streak' : 'zone'}>
-              {isReady ? 'Vercel Ready ✓' : 'Setup'}
+              {isReady ? 'Folder-Only ✓' : 'Setup'}
             </Badge>
             <Button
               variant="secondary"
@@ -389,13 +420,14 @@ export const SchoolworkAutomationCard: React.FC = () => {
             <Banner tone="zone">
               <div className="ops-stack-xs" style={{ width: '100%' }}>
                 <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600 }}>
-                  Direct-to-Vercel Eco Bookmark (Works on any computer — PC server NOT needed)
+                  Direct-to-Vercel Eco Bookmark (Adds to Class Folder Only)
                 </div>
                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
                   Drag the button below to your Chrome Bookmarks Bar once. Open Ms. Fox&apos;s Eco
                   slide and click the bookmark — it sends directly to{' '}
-                  <strong>airbnb710.com</strong> (Gemini 4 Hydrogen + Audiobook +20% + 6pm class
-                  alert).
+                  <strong>airbnb710.com</strong> and adds new items strictly to your AP
+                  Environmental Science folder (with Audiobook links + duration hints, never
+                  touching your calendar).
                 </div>
                 <div className="ops-row-wrap" style={{ marginTop: 6 }}>
                   <a
@@ -494,9 +526,19 @@ export const SchoolworkAutomationCard: React.FC = () => {
                 size="sm"
                 disabled={busy}
                 iconLeft={busy ? <RefreshCw size={14} /> : <Play size={14} />}
-                onClick={handleRunRolloverNow}
+                onClick={handleSyncFoldersNow}
               >
-                Run Rollover Check Now
+                Check Slides &amp; Sync Folders
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                iconLeft={<Eraser size={14} />}
+                onClick={handleCleanCalendarOnly}
+              >
+                Clean Old Auto-Added Calendar Items
               </Button>
 
               <Button

@@ -6,8 +6,7 @@ import {
   writePrivateJsonStore,
 } from './kvStore.js';
 import {
-  buildFullOhchsSchedule,
-  buildOhchsBlocksForEntry,
+  isRemovedFreePeriodBlock,
   OHCHS_BY_DATE,
 } from '../store/ohchsSchedule.js';
 import {
@@ -23,10 +22,10 @@ import {
 import {
   addDays,
   applyExtractedAssignmentsToSchedule,
+  buildExistingCourseContextForAi,
   getEasternNow,
   hasAutoSchoolworkSection,
   hasCourseClassOnDate,
-  reconcileSchoolworkLifecycle,
   SCHOOL_COURSES,
   stripAllAutoSchoolworkSections,
   type SchoolCourseId,
@@ -364,12 +363,21 @@ export async function extractAssignmentsWithGeminiHydrogen(params: {
   sourceUrl?: string;
   todayIso: string;
   geminiApiKey: string;
+  existingCourseContext?: string;
 }): Promise<{
   summary: string;
   assignments: StandardizedExtractedAssignment[];
   modelUsed: string;
 }> {
-  const { courseId, slideTitle, rawSlideText, sourceUrl, todayIso, geminiApiKey } = params;
+  const {
+    courseId,
+    slideTitle,
+    rawSlideText,
+    sourceUrl,
+    todayIso,
+    geminiApiKey,
+    existingCourseContext,
+  } = params;
   const course = SCHOOL_COURSES[courseId];
   const ai = new GoogleGenAI({ apiKey: geminiApiKey });
 
@@ -378,17 +386,17 @@ export async function extractAssignmentsWithGeminiHydrogen(params: {
       ? `MATH (AP PRE-CALCULUS — MS. GROVER) RULES:
 - Read EVERY Classwork item description, Stream announcement, AND Detail page carefully!
 - Every homework assignment tells you the exact part/problems/pages to do (e.g. "HW - Set 1: #1-5 odd, 6, 9-23 odd; Set 2: #1-5 odd, 8, 9-15 odd"). Capture the EXACT problems/sets/pages verbatim in "startingStep" and "contextDetails".
-- CRITICAL TEST/EXAM DETECTION: If ANY assignment description or Stream post mentions an upcoming TEST, QUIZ, or EXAM (for example: "Remember, the project is on Wednesday and the test is Thursday", "test is tomorrow", "Unit test Thursday", "quiz next class"), you MUST extract a SEPARATE item with category = "test" (or "quiz"), dueTiming = "in-class", workLocation = "homework" (so a 60m Study block + night-before alert are scheduled!), and resolve the weekday ("Thursday", "tomorrow") accurately from the calendar above (keep BOTH the review sheet homework AND the test!).
-- CRITICAL IN-CLASS PROJECT RULE: If a note/instruction specifies that a project or activity takes place on a specific class day (e.g. "Remember, the project is on Wednesday and the test is Thursday" paired with "Unit Project: Murder Mystery" posted Wednesday), classify that project as workLocation = "in-class", dueTiming = "in-class", and set dueDate to that exact class day (Wednesday) — even if Classroom shows a later submission wrap-up date like Nov 30! Do NOT schedule an outside homework block for an in-class project day.
+- CRITICAL TEST/EXAM DETECTION: If ANY assignment description or Stream post mentions an upcoming TEST, QUIZ, or EXAM (for example: "Remember, the project is on Wednesday and the test is Thursday", "test is tomorrow", "Unit test Thursday", "quiz next class"), extract a SEPARATE item with category = "test" (or "quiz"), dueTiming = "in-class", workLocation = "homework", and resolve the weekday ("Thursday", "tomorrow") accurately from the calendar above (keep BOTH the review sheet homework AND the test!).
+- CRITICAL IN-CLASS PROJECT RULE: If a note/instruction specifies that a project or activity takes place on a specific class day (e.g. "Remember, the project is on Wednesday and the test is Thursday" paired with "Unit Project: Murder Mystery" posted Wednesday), classify that project as workLocation = "in-class", dueTiming = "in-class", and set dueDate to that exact class day (Wednesday) — even if Classroom shows a later submission wrap-up date.
 - Skip syllabus/outline reference Materials with no due date.
 - Set fallbackMinutes = 60 (1 hour).
 - Default dueTiming = "before-class" and workLocation = "homework" unless explicitly done solely in class.`
       : courseId === 'lit'
       ? `LIT (AP LITERATURE — MR. LAUBY) RULES:
 - Read EVERY Classwork item title, description, Stream announcement, AND Detail page carefully!
-- CRITICAL IN-CLASS RULE: Mr. Lauby explicitly labels in-class work with "(in-class)" in the title OR states it is done in class (e.g. "MCQ Practice (in-class)", "Analysis Essay Review (in-class)", "Timed Analysis Essay", "in class", "during class", "do not work on outside class"). For ALL such in-class items (when NOT a test/quiz needing home study), set BOTH dueTiming = "in-class" AND workLocation = "in-class" so it attaches to the Lit class block instead of scheduling evening homework!
+- CRITICAL IN-CLASS RULE: Mr. Lauby explicitly labels in-class work with "(in-class)" in the title OR states it is done in class (e.g. "MCQ Practice (in-class)", "Analysis Essay Review (in-class)", "Timed Analysis Essay", "in class", "during class", "do not work on outside class"). For ALL such in-class items (when NOT a test/quiz needing home study), set BOTH dueTiming = "in-class" AND workLocation = "in-class".
 - SKIP non-actionable placeholders: Do NOT extract administrative gradebook summary posts (e.g. "Formative Grades 4 (10/16-11/4)", "Summative Grades") and do NOT extract purely optional grade-recovery/revision postings with no due date (e.g. "Personal Narrative Essay Revision — option available to anyone with a B+ or below").
-- If an actual required assignment does NOT specify in-class or 11:59 PM, treat it as homework due FOR THE LIT CLASS ON THE DUE DATE: set dueTiming = "before-class" AND workLocation = "homework".
+- If an actual required assignment does NOT specify in-class or 11:59 PM, set dueTiming = "before-class" AND workLocation = "homework".
 - If ANY description or post mentions a TEST, QUIZ, or EXAM (e.g. "Language Test 1", "test is tomorrow"), extract it with category = "test" (or "quiz"), dueTiming = "in-class", workLocation = "homework".
 - Set fallbackMinutes = 60 (1 hour).`
       : courseId === 'physics'
@@ -407,8 +415,13 @@ export async function extractAssignmentsWithGeminiHydrogen(params: {
   const tomorrowIso = addDays(todayIso, 1);
   const yesterdayIso = addDays(todayIso, -1);
 
+  const existingFolderBlock = existingCourseContext?.trim()
+    ? `\nALREADY TRACKED OR COMPLETED IN THIS CLASS FOLDER (SKIP COMPLETELY — DO NOT OUTPUT ANY OF THESE AGAIN, EVEN WITH A DIFFERENT SLUG OR WORDING):\n${existingCourseContext.trim()}\n`
+    : '';
+
   const prompt = `You are the automated Academic Extractor for Oxford Hills Comprehensive High School (OHCHS).
 Target Course: ${course.fullName} (${course.shortName}) — Teacher: ${course.teacher}
+Delivery Mode: FOLDER-ONLY. Extracted items are added strictly as notes inside the student's "${course.projectFolder}" class folder in Ideas (NEVER added to the calendar).
 Today's Date (America/New_York): ${todayIso} (${getWeekdayName(todayIso, true)})
 Tomorrow's Date: ${tomorrowIso} (${getWeekdayName(tomorrowIso, true)}) — CRITICAL: Google Classroom's "Due Tomorrow" ALWAYS means ${tomorrowIso}, NEVER the day after the Posted date!
 Yesterday's Date: ${yesterdayIso} (${getWeekdayName(yesterdayIso, true)}) — Google Classroom's "Due Yesterday" ALWAYS means ${yesterdayIso}.
@@ -417,21 +430,20 @@ ${sourceUrl ? `Primary Source Page URL: ${sourceUrl}` : ''}
 OHCHS 2026-2027 GREEN / GOLD / EN THURS ROTATION CALENDAR (check the exact [Classes: ...] list on every date!):
 - Note: "EN THURS" is a GREEN Thursday (Pre-Calc Period 1 & Physics Period 2 MEET on EN THURS!).
 ${buildOhchsRotationPrompt(todayIso, 42)}
-
+${existingFolderBlock}
 COURSE-SPECIFIC RULES:
 ${courseSpecificRules}
 
 STRICT EXTRACTION RULES:
-1. Extract BOTH recent PAST assignments from the last 14 days (dueDate >= ${addDays(
-    todayIso,
-    -14
-  )}) AND all current/upcoming assignments, tests, quizzes, labs, and in-class work! Ignore ancient units older than 14 days.
-2. NEVER miss tests, quizzes, or deadlines written inside an assignment's DESCRIPTION or a Stream ANNOUNCEMENT! When a post says "Due Tomorrow", that ALWAYS means ${tomorrowIso}. When a description says a weekday like "the test is Thursday" or "quiz Friday", resolve the exact YYYY-MM-DD by matching the weekday name (${getWeekdayName(tomorrowIso, true)} = ${tomorrowIso}, etc.) in the calendar above!
-3. If an assignment on Google Classroom has NO explicit due date written, infer the next ${course.shortName} class meeting date on or after its posted date (only for real required assignments/tests/in-class tasks from the last 14 days; skip generic reference links/syllabi, gradebook rollups, and optional revisions).
-4. Set "isCompleted" = true if the Classroom page explicitly shows "Turned in" or "Graded", OR if dueDate < ${todayIso}. Otherwise false.
-5. Set "workLocation" = "in-class" ONLY when the work is done strictly during class (e.g. "(in-class)", "Timed Analysis Essay", "work this together in class", and NOT a test/quiz you must study for). For tests and quizzes (category = "test" or "quiz"), ALWAYS set workLocation = "homework" so a 60m Study block + night-before alert are created!
-6. Set "sourceUrl" to the exact "Detail URL: https://..." or "=== ASSIGNMENT DETAIL PAGE: https://... ===" URL for that specific assignment if present in the content; otherwise use "${sourceUrl || ''}".
-7. Keep "title" short and clean (drop verbose parentheticals like "(Labeled as ...)" or "(in-class)"). Write "contextDetails" as 1-2 short, direct, to-the-point sentences with the exact problem numbers, pages, or key instructions — NEVER paste raw URLs, NEVER repeat the title or due date, and NEVER write filler like "assignment posted by...". Only populate "moduleNumbers" for AP Environmental Science (eco) textbook modules; leave moduleNumbers = [] for all other courses.
+1. Extract ONLY current and upcoming items (dueDate >= ${todayIso}) that are NOT already listed in the "ALREADY TRACKED OR COMPLETED" section above! Include upcoming due dates, homework, reading modules, labs, tests, quizzes, projects, AND upcoming in-class activities/work happening in class.
+2. NEVER output past-due assignments (dueDate < ${todayIso}), NEVER output items already marked "Turned in" or "Graded" on Google Classroom, and NEVER re-extract or re-phrase any item already tracked or completed by the student above!
+3. NEVER miss upcoming tests, quizzes, or deadlines written inside an assignment's DESCRIPTION or a Stream ANNOUNCEMENT! When a post says "Due Tomorrow", that ALWAYS means ${tomorrowIso}. When a description says a weekday like "the test is Thursday" or "quiz Friday", resolve the exact YYYY-MM-DD by matching the weekday name (${getWeekdayName(tomorrowIso, true)} = ${tomorrowIso}, etc.) in the calendar above!
+4. If a newly posted upcoming assignment on Google Classroom has NO explicit due date written, infer the next ${course.shortName} class meeting date on or after its posted date (only for real required upcoming assignments/tests/in-class tasks; skip generic reference links/syllabi, gradebook rollups, and optional revisions).
+5. Set "isCompleted" = true if the Classroom page explicitly shows "Turned in" or "Graded", OR if dueDate < ${todayIso}. Otherwise false.
+6. Set "workLocation" = "in-class" ONLY when the work happens strictly during class (e.g. "(in-class)", "Timed Analysis Essay", "work this together in class", and NOT a test/quiz you need to study for). For tests and quizzes (category = "test" or "quiz"), set workLocation = "homework" and dueTiming = "in-class".
+7. Set "sourceUrl" to the exact "Detail URL: https://..." or "=== ASSIGNMENT DETAIL PAGE: https://... ===" URL for that specific assignment if present in the content; otherwise use "${sourceUrl || ''}".
+8. Keep "title" short and clean (drop verbose parentheticals like "(Labeled as ...)" or "(in-class)"). Write "contextDetails" as 1-2 short, direct, to-the-point sentences with the exact problem numbers, pages, or key instructions — NEVER paste raw URLs, NEVER repeat the title or due date, and NEVER write filler like "assignment posted by...". Only populate "moduleNumbers" for AP Environmental Science (eco) textbook modules; leave moduleNumbers = [] for all other courses.
+9. Output AT MOST ONE entry per distinct assignment — never emit duplicate entries for the same assignment, module pair, or test.
 
 SOURCE: ${slideTitle}
 CONTENT:
@@ -619,36 +631,23 @@ async function readWorkspaceBlob(): Promise<{
   return { payload: res.data, etag: res.etag };
 }
 
-function hydrateFullBlocksFromPayload(
+function collectDismissedIds(
   payload: UniversalSyncPayload | null,
-  todayIso: string
-) {
-  const baseOhchs = buildFullOhchsSchedule(todayIso);
-  const delays = payload?.ohchsDelayedDates ?? {};
-  const delayedDates = new Set(
-    Object.entries(delays)
-      .filter(([, r]) => r.mode !== 'regular')
-      .map(([d]) => d)
-  );
-
-  const ohchsFiltered = baseOhchs.blocks.filter((b) => !delayedDates.has(b.date));
-  for (const iso of delayedDates) {
-    const entry = OHCHS_BY_DATE.get(iso);
-    const rec = delays[iso];
-    if (entry && rec) {
-      ohchsFiltered.push(...buildOhchsBlocksForEntry(entry, todayIso, rec.mode));
+  wipeCutoffMs: number
+): { dismissedBlockIds: Set<string>; dismissedIdeaIds: Set<string> } {
+  const dismissedBlockIds = new Set<string>();
+  for (const [id, ts] of Object.entries(payload?.tombstones?.blocks ?? {})) {
+    if (id.startsWith('sch-hw-') && ts > wipeCutoffMs) {
+      dismissedBlockIds.add(id);
     }
   }
-
-  const customOhchs = new Map<string, (typeof ohchsFiltered)[number]>();
-  const pureUser: typeof ohchsFiltered = [];
-  for (const b of payload?.userBlocks ?? []) {
-    if (b.id.startsWith('ohchs-')) customOhchs.set(b.id, b);
-    else pureUser.push(b);
+  const dismissedIdeaIds = new Set<string>();
+  for (const [id, ts] of Object.entries(payload?.tombstones?.ideas ?? {})) {
+    if (id.startsWith('sch-idea-') && ts > wipeCutoffMs) {
+      dismissedIdeaIds.add(id);
+    }
   }
-
-  const mergedOhchs = ohchsFiltered.map((b) => customOhchs.get(b.id) ?? b);
-  return [...mergedOhchs, ...pureUser];
+  return { dismissedBlockIds, dismissedIdeaIds };
 }
 
 export async function runAutomatedSchoolworkPipeline(options?: {
@@ -674,6 +673,18 @@ export async function runAutomatedSchoolworkPipeline(options?: {
   const creds = resolveCredentials(cfg);
   const { todayIso, nowMinutesOfDay } = getEasternNow();
 
+  // Read current workspace upfront so Gemini knows what is ALREADY in each class folder
+  // (active + completed/archived + deleted) and skips them at the source.
+  const initialWorkspace = await readWorkspaceBlob();
+  const initialDismissed = collectDismissedIds(initialWorkspace.payload, cfg.lastWipedAtMs ?? 0);
+  const contextForCourse = (courseId: SchoolCourseId): string =>
+    buildExistingCourseContextForAi({
+      courseId,
+      existingIdeas: initialWorkspace.payload?.ideas ?? [],
+      existingProjects: initialWorkspace.payload?.projects ?? [],
+      dismissedIdeaIds: initialDismissed.dismissedIdeaIds,
+    });
+
   const extractedAll: StandardizedExtractedAssignment[] = [];
   const summaries: string[] = [];
   let accessToken: string | undefined;
@@ -692,7 +703,7 @@ export async function runAutomatedSchoolworkPipeline(options?: {
   if (options?.preExtractedAssignments && options.preExtractedAssignments.length > 0) {
     extractedAll.push(...options.preExtractedAssignments);
     summaries.push(
-      `Re-applied formatting & schedule rules to ${options.preExtractedAssignments.length} cached assignment(s).`
+      `Re-applied folder-only rules to ${options.preExtractedAssignments.length} cached item(s).`
     );
   } else if (options?.manualRawSlideText && options.manualCourseId) {
     if (!creds.geminiApiKey) {
@@ -705,6 +716,7 @@ export async function runAutomatedSchoolworkPipeline(options?: {
       sourceUrl: options.manualSourceUrl,
       todayIso,
       geminiApiKey: creds.geminiApiKey,
+      existingCourseContext: contextForCourse(options.manualCourseId),
     });
     extractedAll.push(...res.assignments);
     summaries.push(res.summary);
@@ -749,6 +761,7 @@ export async function runAutomatedSchoolworkPipeline(options?: {
         rawSlideText: deck.rawText,
         todayIso,
         geminiApiKey: creds.geminiApiKey,
+        existingCourseContext: contextForCourse(courseId),
       });
 
       extractedAll.push(...res.assignments);
@@ -766,96 +779,81 @@ export async function runAutomatedSchoolworkPipeline(options?: {
     }
   }
 
-  const audiobookTracks = options?.manualAudiobookCsv?.trim()
-    ? parseAudiobookTracksFromCsv(options.manualAudiobookCsv)
-    : await fetchLiveAudiobookTracks(accessToken);
+  let writeRes: { addedCount: number; updatedCount: number; rolloverChanged: boolean } = {
+    addedCount: 0,
+    updatedCount: 0,
+    rolloverChanged: false,
+  };
 
-  // Atomically read, reconcile/schedule, and write Vercel Blob workspace
-  const commitOnce = async (
-    useIfMatch: boolean
-  ): Promise<{
-    addedCount: number;
-    updatedCount: number;
-    rolloverChanged: boolean;
-  }> => {
-    const current = await readWorkspaceBlob();
-    const basePayload: UniversalSyncPayload = current.payload ?? {
-      schemaVersion: 1,
-      updatedAtMs: Date.now(),
-      metaUpdatedAtMs: Date.now(),
-      siteConfig: {
-        targetDomain: 'https://airbnb710.com',
-        domainLabel: 'airbnb710.com',
-        workspaceName: 'Intuition',
-        accentTheme: 'cobalt',
-        activeTemplate: 'personal-cbs-ohcr',
-        hostingProvider: 'Vercel',
-        pwaInstallEnabled: true,
-      },
-      whyStatements: {
-        School: 'Master core technical foundations cleanly so long-term capability compounds.',
-        Health: 'Protect daily strength, mobility, and sleep so energy never becomes the bottleneck.',
-        Family: 'Be fully present at the table every evening with zero work bleed.',
-        Organization: 'Keep personal and financial systems frictionless so profitable work runs calm.',
-      },
-      hourlyRateDollars: 85,
-      projects: ['School'],
-      ideas: [],
-      userBlocks: [],
-      ohchsDelayedDates: {},
-      userReminders: [],
-      checkups: [],
-      pacedGoals: [],
-      pacingLogs: [],
-      offloadedTasks: [],
-      reflections: [],
-      draftDailyNote: '',
-      draftReflectionPrompt:
-        'How do you think this week went? Which baseline commitments felt effortless, and where did friction appear?',
-      draftReflectionText: '',
-      streak: {
-        currentDays: 0,
-        bestDays: 0,
-        lastLockedDate: '',
-        completedDates: [],
-        protectionRuleNote:
-          'Counts strictly Baseline Obligations + Daily Self-Reflection.',
-      },
-      tombstones: createEmptyTombstones(),
-    };
+  if (extractedAll.length > 0) {
+    const audiobookTracks = options?.manualAudiobookCsv?.trim()
+      ? parseAudiobookTracksFromCsv(options.manualAudiobookCsv)
+      : await fetchLiveAudiobookTracks(accessToken);
 
-    const fullBlocks = hydrateFullBlocksFromPayload(basePayload, todayIso);
+    // Atomically read, apply folder-only additions, and write Vercel Blob workspace ONLY if new folder items were added
+    const commitOnce = async (
+      useIfMatch: boolean
+    ): Promise<{
+      addedCount: number;
+      updatedCount: number;
+      rolloverChanged: boolean;
+    }> => {
+      const current = await readWorkspaceBlob();
+      const basePayload: UniversalSyncPayload = current.payload ?? {
+        schemaVersion: 1,
+        updatedAtMs: Date.now(),
+        metaUpdatedAtMs: Date.now(),
+        siteConfig: {
+          targetDomain: 'https://airbnb710.com',
+          domainLabel: 'airbnb710.com',
+          workspaceName: 'Intuition',
+          accentTheme: 'cobalt',
+          activeTemplate: 'personal-cbs-ohcr',
+          hostingProvider: 'Vercel',
+          pwaInstallEnabled: true,
+        },
+        whyStatements: {
+          School: 'Master core technical foundations cleanly so long-term capability compounds.',
+          Health: 'Protect daily strength, mobility, and sleep so energy never becomes the bottleneck.',
+          Family: 'Be fully present at the table every evening with zero work bleed.',
+          Organization: 'Keep personal and financial systems frictionless so profitable work runs calm.',
+        },
+        hourlyRateDollars: 85,
+        projects: ['School'],
+        ideas: [],
+        userBlocks: [],
+        ohchsDelayedDates: {},
+        userReminders: [],
+        checkups: [],
+        pacedGoals: [],
+        pacingLogs: [],
+        offloadedTasks: [],
+        reflections: [],
+        draftDailyNote: '',
+        draftReflectionPrompt:
+          'How do you think this week went? Which baseline commitments felt effortless, and where did friction appear?',
+        draftReflectionText: '',
+        streak: {
+          currentDays: 0,
+          bestDays: 0,
+          lastLockedDate: '',
+          completedDates: [],
+          protectionRuleNote:
+            'Counts strictly Baseline Obligations + Daily Self-Reflection.',
+        },
+        tombstones: createEmptyTombstones(),
+      };
 
-    // Any sch-hw-* block or sch-idea-* note tombstoned AFTER the last bulk Wipe
-    // was intentionally deleted by the user in Intuition — NEVER add it back!
-    const wipeCutoffMs = cfg.lastWipedAtMs ?? 0;
-    const dismissedBlockIds = new Set<string>();
-    for (const [id, ts] of Object.entries(basePayload.tombstones?.blocks ?? {})) {
-      if (id.startsWith('sch-hw-') && ts > wipeCutoffMs) {
-        dismissedBlockIds.add(id);
-      }
-    }
-    const dismissedIdeaIds = new Set<string>();
-    for (const [id, ts] of Object.entries(basePayload.tombstones?.ideas ?? {})) {
-      if (id.startsWith('sch-idea-') && ts > wipeCutoffMs) {
-        dismissedIdeaIds.add(id);
-      }
-    }
+      const { dismissedBlockIds, dismissedIdeaIds } = collectDismissedIds(
+        basePayload,
+        cfg.lastWipedAtMs ?? 0
+      );
 
-    let nextBlocks = fullBlocks;
-    let nextIdeas = basePayload.ideas ?? [];
-    let nextProjects = basePayload.projects ?? [];
-    let addedCount = 0;
-    let updatedCount = 0;
-    let rolloverChanged = false;
-    let removedBlockIds: string[] = [];
-
-    if (extractedAll.length > 0) {
       const applied = applyExtractedAssignmentsToSchedule({
         assignments: extractedAll,
-        existingBlocks: fullBlocks,
-        existingIdeas: nextIdeas,
-        existingProjects: nextProjects,
+        existingBlocks: basePayload.userBlocks ?? [],
+        existingIdeas: basePayload.ideas ?? [],
+        existingProjects: basePayload.projects ?? [],
         audiobookTracks,
         todayIso,
         nowMinutesOfDay,
@@ -863,87 +861,77 @@ export async function runAutomatedSchoolworkPipeline(options?: {
         dismissedBlockIds,
         dismissedIdeaIds,
       });
-      nextBlocks = applied.blocks;
-      nextIdeas = applied.ideas;
-      nextProjects = applied.projects;
-      removedBlockIds = applied.removedBlockIds;
-      addedCount = applied.addedCount;
-      updatedCount = applied.updatedCount;
-    } else {
-      const reconciled = reconcileSchoolworkLifecycle({
-        blocks: fullBlocks,
-        todayIso,
-        nowMinutesOfDay,
-        delaysByDate: basePayload.ohchsDelayedDates,
+
+      // Zero new items -> skip writing workspace blob completely!
+      if (applied.addedCount === 0 && applied.updatedCount === 0) {
+        return { addedCount: 0, updatedCount: 0, rolloverChanged: false };
+      }
+
+      const nextUserBlocks = (basePayload.userBlocks ?? []).filter(
+        (b) =>
+          !isRemovedFreePeriodBlock(b) &&
+          shouldIncludeOhchsBlockInSync(b, todayIso, basePayload.ohchsDelayedDates)
+      );
+
+      const nextTombstones = structuredClone(
+        basePayload.tombstones ?? createEmptyTombstones()
+      );
+      const existingIdeaIds = new Set((basePayload.ideas ?? []).map((i) => i.id));
+      for (const idea of applied.ideas) {
+        if (
+          !existingIdeaIds.has(idea.id) &&
+          idea.id.startsWith('sch-idea-') &&
+          !dismissedIdeaIds.has(idea.id)
+        ) {
+          delete nextTombstones.ideas[idea.id];
+        }
+      }
+      for (const proj of applied.projects) {
+        delete nextTombstones.projects[proj];
+      }
+
+      const updatedPayload: UniversalSyncPayload = {
+        ...basePayload,
+        updatedAtMs: Date.now(),
+        projects: applied.projects,
+        ideas: applied.ideas,
+        userBlocks: nextUserBlocks,
+        tombstones: nextTombstones,
+      };
+
+      const merged = mergeUniversalPayload(current.payload, updatedPayload);
+
+      await writePrivateJsonStore(WORKSPACE_BLOB_PATH, merged, {
+        ifMatch: useIfMatch ? current.etag : null,
       });
-      nextBlocks = reconciled.blocks;
-      rolloverChanged = reconciled.changed;
-    }
 
-    const nextUserBlocks = nextBlocks.filter((b) =>
-      shouldIncludeOhchsBlockInSync(b, todayIso, basePayload.ohchsDelayedDates)
-    );
-
-    const nextTombstones = structuredClone(
-      basePayload.tombstones ?? createEmptyTombstones()
-    );
-    for (const blk of nextUserBlocks) {
-      if (blk.id.startsWith('sch-hw-') && !dismissedBlockIds.has(blk.id)) {
-        delete nextTombstones.blocks[blk.id];
-      }
-    }
-    const delNowMs = Date.now() + 1000;
-    for (const remId of removedBlockIds) {
-      nextTombstones.blocks[remId] = delNowMs;
-    }
-    for (const idea of nextIdeas) {
-      if (idea.id.startsWith('sch-idea-') && !dismissedIdeaIds.has(idea.id)) {
-        delete nextTombstones.ideas[idea.id];
-      }
-    }
-    for (const proj of nextProjects) {
-      delete nextTombstones.projects[proj];
-    }
-
-    const updatedPayload: UniversalSyncPayload = {
-      ...basePayload,
-      updatedAtMs: Date.now(),
-      projects: nextProjects,
-      ideas: nextIdeas,
-      userBlocks: nextUserBlocks,
-      tombstones: nextTombstones,
+      return {
+        addedCount: applied.addedCount,
+        updatedCount: applied.updatedCount,
+        rolloverChanged: false,
+      };
     };
 
-    const merged = mergeUniversalPayload(current.payload, updatedPayload);
-
-    await writePrivateJsonStore(WORKSPACE_BLOB_PATH, merged, {
-      ifMatch: useIfMatch ? current.etag : null,
-    });
-
-    return { addedCount, updatedCount, rolloverChanged };
-  };
-
-  let writeRes: { addedCount: number; updatedCount: number; rolloverChanged: boolean };
-  try {
-    writeRes = await commitOnce(true);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (
-      err instanceof BlobPreconditionFailedError ||
-      /etag|precondition|412/i.test(msg)
-    ) {
-      // Re-read latest workspace, re-merge atomically, and save without ifMatch (same as api/sync.ts)
-      writeRes = await commitOnce(false);
-    } else {
-      throw err;
+    try {
+      writeRes = await commitOnce(true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (
+        err instanceof BlobPreconditionFailedError ||
+        /etag|precondition|412/i.test(msg)
+      ) {
+        writeRes = await commitOnce(false);
+      } else {
+        throw err;
+      }
     }
   }
 
   const finalSummary =
     summaries.join(' | ') ||
-    (writeRes.rolloverChanged
-      ? 'Rolled over unfinished past-window homework to next open slot.'
-      : 'Checked schedule lifecycle & rollover windows.');
+    (writeRes.addedCount > 0
+      ? `Added ${writeRes.addedCount} new item(s) to class folders.`
+      : 'Folder-only check complete — no new schoolwork items.');
 
   cfg.lastRunAt = new Date().toISOString();
   cfg.lastSummary = finalSummary;
@@ -980,6 +968,109 @@ export async function runAutomatedSchoolworkPipeline(options?: {
 }
 
 /**
+ * Non-destructive calendar cleanup: removes old auto-added homework blocks (`sch-hw-*`),
+ * strips auto-injected Due/In-class notes & auto alerts from OHCHS class blocks, and purges
+ * any lingering Senior Privileges / Study Hall blocks — while keeping 100% of class folder
+ * notes, completed items, personal events, and custom notes intact.
+ */
+export async function clearAutoSchoolworkFromCalendar(): Promise<{
+  ok: boolean;
+  removedBlocks: number;
+  cleanedClasses: number;
+  removedFreePeriods: number;
+  summary: string;
+}> {
+  const cleanOnce = async (useIfMatch: boolean) => {
+    const current = await readWorkspaceBlob();
+    if (!current.payload) {
+      return { removedBlocks: 0, cleanedClasses: 0, removedFreePeriods: 0 };
+    }
+
+    const base = current.payload;
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const nextTombstones = structuredClone(base.tombstones ?? createEmptyTombstones());
+
+    let removedBlocks = 0;
+    let cleanedClasses = 0;
+    let removedFreePeriods = 0;
+    const nextUserBlocks = [];
+
+    for (const blk of base.userBlocks ?? []) {
+      if (blk.id.startsWith('sch-hw-')) {
+        nextTombstones.blocks[blk.id] = nowMs;
+        removedBlocks += 1;
+        continue;
+      }
+      if (isRemovedFreePeriodBlock(blk)) {
+        nextTombstones.blocks[blk.id] = nowMs;
+        removedFreePeriods += 1;
+        continue;
+      }
+      if (
+        blk.id.startsWith('ohchs-') &&
+        blk.notes &&
+        hasAutoSchoolworkSection(blk.notes)
+      ) {
+        const cleanedNotes = stripAllAutoSchoolworkSections(blk.notes);
+        cleanedClasses += 1;
+        nextUserBlocks.push({
+          ...blk,
+          notes: cleanedNotes,
+          links: undefined,
+          alertOffsetMinutes: undefined,
+          updatedAt: nowIso,
+        });
+        continue;
+      }
+      nextUserBlocks.push(blk);
+    }
+
+    const updatedPayload: UniversalSyncPayload = {
+      ...base,
+      updatedAtMs: nowMs,
+      userBlocks: nextUserBlocks,
+      tombstones: nextTombstones,
+    };
+
+    const merged = mergeUniversalPayload(current.payload, updatedPayload);
+    await writePrivateJsonStore(WORKSPACE_BLOB_PATH, merged, {
+      ifMatch: useIfMatch ? current.etag : null,
+    });
+
+    return { removedBlocks, cleanedClasses, removedFreePeriods };
+  };
+
+  let res: { removedBlocks: number; cleanedClasses: number; removedFreePeriods: number };
+  try {
+    res = await cleanOnce(true);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (err instanceof BlobPreconditionFailedError || /etag|precondition|412/i.test(msg)) {
+      res = await cleanOnce(false);
+    } else {
+      throw err;
+    }
+  }
+
+  const cfg = await loadAutomationConfig();
+  cfg.lastRunAt = new Date().toISOString();
+  const freePart =
+    res.removedFreePeriods > 0
+      ? `, removed ${res.removedFreePeriods} free-period block(s)`
+      : '';
+  const summary = `Cleaned calendar: removed ${res.removedBlocks} auto-added homework block(s), cleaned ${res.cleanedClasses} class entry note(s)${freePart}. All class folder notes & completed items stayed intact.`;
+  cfg.lastSummary = summary;
+  await saveAutomationConfig(cfg);
+
+  return {
+    ok: true,
+    ...res,
+    summary,
+  };
+}
+
+/**
  * Cleanly wipes ONLY auto-synced schoolwork items (`sch-hw-*`, `sch-idea-*`, and auto-injected
  * In-Class / Homework sections on OHCHS class blocks) across all synced devices via tombstones,
  * while leaving 100% of personal events, alerts, classes, and notes untouched.
@@ -1007,7 +1098,7 @@ export async function wipeSyncedSchoolworkData(): Promise<{
     const nextUserBlocks = [];
 
     for (const blk of base.userBlocks ?? []) {
-      if (blk.id.startsWith('sch-hw-')) {
+      if (blk.id.startsWith('sch-hw-') || isRemovedFreePeriodBlock(blk)) {
         nextTombstones.blocks[blk.id] = nowMs;
         wipedBlocks += 1;
         continue;
@@ -1116,7 +1207,7 @@ export async function reprocessCachedSchoolworkCaptures(options?: {
     };
   }
 
-  // Fast instant mode (default): re-apply latest formatting, links, durations & scheduling to cached AI extractions (0 Gemini quota!)
+  // Fast instant mode (default): re-apply latest folder-only rules to cached AI extractions (0 Gemini quota!)
   if (!options?.reextractWithAi) {
     const cachedAssignments = validCourses.flatMap(
       (cid) => captures.byCourse[cid]?.extractedAssignments ?? []
@@ -1131,7 +1222,7 @@ export async function reprocessCachedSchoolworkCaptures(options?: {
       reprocessedCourses: validCourses,
       addedCount: res.addedCount,
       updatedCount: res.updatedCount,
-      summary: `Re-applied latest notes, links & scheduling rules to ${validCourses.map((c) => c.toUpperCase()).join(', ')} (+${res.addedCount} new, ${res.updatedCount} updated) without touching the Cloud PC.`,
+      summary: `Re-applied folder-only rules to ${validCourses.map((c) => c.toUpperCase()).join(', ')} (+${res.addedCount} new to class folders) without touching the calendar.`,
     };
   }
 

@@ -3,6 +3,7 @@ import {
   buildFullOhchsSchedule,
   buildOhchsBlocksForEntry,
   buildOhchsPinForEntry,
+  isRemovedFreePeriodBlock,
   OHCHS_BY_DATE,
 } from './ohchsSchedule';
 import {
@@ -208,6 +209,7 @@ export function applySyncPayloadToState(
   const customOhchsBlockMap = new Map<string, CalendarBlock>();
   const pureUserBlocks: CalendarBlock[] = [];
   for (const blk of payload.userBlocks ?? []) {
+    if (isRemovedFreePeriodBlock(blk)) continue;
     if (blk.id.startsWith('ohchs-')) {
       customOhchsBlockMap.set(blk.id, blk);
     } else {

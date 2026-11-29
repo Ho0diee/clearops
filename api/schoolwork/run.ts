@@ -1,4 +1,5 @@
 import {
+  clearAutoSchoolworkFromCalendar,
   loadAutomationConfig,
   loadSchoolworkDebugCaptures,
   reprocessCachedSchoolworkCaptures,
@@ -111,6 +112,11 @@ export async function POST(request: Request): Promise<Response> {
       }
       await saveAutomationConfig(cfg);
       return Response.json({ ok: true, message: 'Saved automation settings' }, { status: 200, headers });
+    }
+
+    if (action === 'clean-calendar-only') {
+      const res = await clearAutoSchoolworkFromCalendar();
+      return Response.json(res, { status: 200, headers });
     }
 
     if (action === 'wipe-schoolwork') {

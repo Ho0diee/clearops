@@ -37,6 +37,7 @@ import {
   buildFullOhchsSchedule,
   buildOhchsBlocksForEntry,
   buildOhchsPinForEntry,
+  isRemovedFreePeriodBlock,
   OHCHS_BY_DATE,
 } from './ohchsSchedule';
 import {
@@ -47,11 +48,8 @@ import {
 import { findAvailableEmptySpaces, findEarliestOpenSlotForDay } from './emptySpaceFinder';
 import { useSchoolworkExtractorBridge } from './schoolworkBridge';
 import {
-  getEasternNow,
-  reconcileSchoolworkLifecycle,
-} from '../schoolwork/standardizedEngine';
-import {
   computePayloadContentFingerprint,
+  isCustomizedOhchsBlock,
   mergeTombstones,
   mergeUniversalPayload,
   type SchoolDelayRecord,
@@ -74,7 +72,7 @@ export { getTodayISO };
 
 const STORAGE_KEY = 'clearops_state_v1';
 const CLEAN_SLATE_VERSION = 2;
-const OHCHS_SCHEDULE_VERSION = 1;
+const OHCHS_SCHEDULE_VERSION = 2;
 const TYPING_DEBOUNCE_MS = 2_800;
 const DISCRETE_DEBOUNCE_MS = 900;
 const BLUR_FLUSH_DEBOUNCE_MS = 250;
@@ -497,13 +495,24 @@ export const OpsStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             };
           }
 
-          let nextBlocks = parsed.blocks;
+          let nextBlocks = parsed.blocks.filter((b) => !isRemovedFreePeriodBlock(b));
           let nextReminders = parsed.reminders ?? [];
           if (parsed._ohchsScheduleVersion !== OHCHS_SCHEDULE_VERSION) {
             const ohchs = buildFullOhchsSchedule(liveToday);
-            const userBlocks = parsed.blocks.filter((b) => !b.id.startsWith('ohchs-'));
+            const customOhchs = new Map<string, CalendarBlock>();
+            const nonOhchsBlocks: CalendarBlock[] = [];
+            for (const b of nextBlocks) {
+              if (b.id.startsWith('ohchs-')) {
+                if (isCustomizedOhchsBlock(b, liveToday, initialDelaysRef.current)) {
+                  customOhchs.set(b.id, b);
+                }
+              } else {
+                nonOhchsBlocks.push(b);
+              }
+            }
+            const mergedOhchs = ohchs.blocks.map((b) => customOhchs.get(b.id) ?? b);
             const userReminders = nextReminders.filter((r) => !r.id.startsWith('ohchs-rot-'));
-            nextBlocks = sortBlocks([...ohchs.blocks, ...userBlocks]);
+            nextBlocks = sortBlocks([...mergedOhchs, ...nonOhchsBlocks]);
             nextReminders = [...ohchs.reminders, ...userReminders];
           }
 
@@ -1042,29 +1051,18 @@ export const OpsStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       updateCalendarBlock: (blockId, patch) => {
         const nowIso = new Date().toISOString();
-        const { todayIso: eastToday, nowMinutesOfDay } = getEasternNow();
-        setState((prev) => {
-          const patched = sortBlocks(
+        setState((prev) => ({
+          ...prev,
+          blocks: sortBlocks(
             prev.blocks.map((b) =>
               b.id === blockId ? { ...b, ...patch, updatedAt: nowIso } : b
             )
-          );
-          const reconciled = reconcileSchoolworkLifecycle({
-            blocks: patched,
-            todayIso: eastToday,
-            nowMinutesOfDay,
-            delaysByDate: ohchsDelaysRef.current,
-          });
-          return {
-            ...prev,
-            blocks: reconciled.blocks,
-          };
-        });
+          ),
+        }));
       },
 
       toggleBlockCompleted: (blockId: string) => {
         const nowIso = new Date().toISOString();
-        const { todayIso: eastToday, nowMinutesOfDay } = getEasternNow();
         setState((prev) => {
           let toggledCompleted = false;
           let linkedIdeaId: string | undefined;
@@ -1073,12 +1071,6 @@ export const OpsStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             toggledCompleted = !b.completed;
             linkedIdeaId = b.assignedIdeaId;
             return { ...b, completed: toggledCompleted, updatedAt: nowIso };
-          });
-          const reconciled = reconcileSchoolworkLifecycle({
-            blocks: mapped,
-            todayIso: eastToday,
-            nowMinutesOfDay,
-            delaysByDate: ohchsDelaysRef.current,
           });
           const nextIdeas =
             blockId.startsWith('sch-hw-') && linkedIdeaId
@@ -1089,6 +1081,9 @@ export const OpsStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                         status: (toggledCompleted ? 'completed' : 'active') as
                           | 'completed'
                           | 'active',
+                        ...(toggledCompleted
+                          ? { archivedAt: nowIso, archivedOutcome: 'completed' as const }
+                          : { archivedAt: undefined, archivedOutcome: undefined }),
                         updatedAt: nowIso,
                       }
                     : i
@@ -1096,7 +1091,7 @@ export const OpsStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               : prev.ideas;
           return {
             ...prev,
-            blocks: reconciled.blocks,
+            blocks: mapped,
             ideas: nextIdeas,
           };
         });
@@ -1110,20 +1105,10 @@ export const OpsStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           };
           saveLocalTombstones(tombstonesRef.current);
         }
-        const { todayIso: eastToday, nowMinutesOfDay } = getEasternNow();
-        setState((prev) => {
-          const remaining = prev.blocks.filter((b) => b.id !== blockId);
-          const reconciled = reconcileSchoolworkLifecycle({
-            blocks: remaining,
-            todayIso: eastToday,
-            nowMinutesOfDay,
-            delaysByDate: ohchsDelaysRef.current,
-          });
-          return {
-            ...prev,
-            blocks: reconciled.blocks,
-          };
-        });
+        setState((prev) => ({
+          ...prev,
+          blocks: prev.blocks.filter((b) => b.id !== blockId),
+        }));
       },
 
       updateWhyStatement: (category: WhyCategory, statement: string) => {

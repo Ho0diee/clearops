@@ -14,6 +14,7 @@ import type {
 } from '../types/schema.js';
 import {
   buildOhchsPinForEntry,
+  isRemovedFreePeriodBlock,
   OHCHS_BELL_SCHEDULES,
   OHCHS_BY_DATE,
   resolveDelayedDayCode,
@@ -296,6 +297,7 @@ export function shouldIncludeOhchsBlockInSync(
   delaysByDate?: Record<string, SchoolDelayRecord>,
   nowMs: number = Date.now()
 ): boolean {
+  if (isRemovedFreePeriodBlock(block)) return false;
   if (!block.id.startsWith('ohchs-')) return true;
   if (isCustomizedOhchsBlock(block, todayIso, delaysByDate)) return true;
 
