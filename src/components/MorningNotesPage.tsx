@@ -1,6 +1,20 @@
-import React, { useEffect, useState } from 'react';
-import { Bell, BellOff } from 'lucide-react';
-import type { MorningReminderSettings } from '../types/tracker';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Bell,
+  BellOff,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Repeat,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import type {
+  DayGoalItem,
+  GoalRecurrence,
+  MorningReminderSettings,
+} from '../types/tracker';
 import {
   enableMorningPush,
   getPushStatus,
@@ -8,8 +22,12 @@ import {
 } from '../utils/pushClient';
 import {
   addDaysIso,
+  formatChipDay,
   formatCleanDate,
+  getDateRangeInclusive,
+  getDayOfWeek,
   getLocalDateIso,
+  getNextSundayIso,
 } from '../utils/time';
 
 export type MorningDayOffset = 'yesterday' | 'today' | 'tomorrow';
@@ -17,22 +35,67 @@ export type MorningDayOffset = 'yesterday' | 'today' | 'tomorrow';
 interface MorningNotesPageProps {
   initialDay?: MorningDayOffset;
   morningNotes: Record<string, string>;
+  dayGoals: Record<string, DayGoalItem[]>;
   morningReminders: MorningReminderSettings;
   onChangeNote: (dateIso: string, text: string) => void;
+  onAddDayGoals: (dateIso: string, texts: string[]) => void;
+  onToggleDayGoal: (dateIso: string, goalId: string) => void;
+  onUpdateDayGoalText: (dateIso: string, goalId: string, text: string) => void;
+  onDeleteDayGoal: (dateIso: string, goalId: string) => void;
+  onSetDayGoalRecurrence: (
+    dateIso: string,
+    goalId: string,
+    recurrence: GoalRecurrence,
+  ) => void;
   onUpdateReminders: (patch: Partial<MorningReminderSettings>) => void;
+}
+
+const WEEKDAY_SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const;
+const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+function formatRecurrenceBadge(rec: GoalRecurrence | undefined): string | null {
+  if (!rec || rec.kind === 'none') return null;
+  if (rec.kind === 'daily-until-sunday') {
+    return 'Every day -> Sun';
+  }
+  const names = [...rec.days]
+    .sort((a, b) => a - b)
+    .map((d) => WEEKDAY_LABELS[d] ?? '')
+    .filter(Boolean);
+  return names.length > 0 ? names.join(', ') : null;
 }
 
 export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   initialDay,
   morningNotes,
+  dayGoals,
   morningReminders,
   onChangeNote,
+  onAddDayGoals,
+  onToggleDayGoal,
+  onUpdateDayGoalText,
+  onDeleteDayGoal,
+  onSetDayGoalRecurrence,
   onUpdateReminders,
 }) => {
-  const [selectedDay, setSelectedDay] = useState<MorningDayOffset>(() => {
-    if (initialDay) return initialDay;
-    return new Date().getHours() >= 18 ? 'tomorrow' : 'today';
+  const todayIso = getLocalDateIso();
+  const nextSundayIso = useMemo(() => getNextSundayIso(todayIso), [todayIso]);
+
+  const [selectedDate, setSelectedDate] = useState<string>(() => {
+    if (initialDay === 'tomorrow') return addDaysIso(todayIso, 1);
+    if (initialDay === 'yesterday') return addDaysIso(todayIso, -1);
+    if (initialDay === 'today') return todayIso;
+    return new Date().getHours() >= 18 ? addDaysIso(todayIso, 1) : todayIso;
   });
+
+  const [newGoalInput, setNewGoalInput] = useState('');
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+  const [editingGoalText, setEditingGoalText] = useState('');
+  const [openRepeatGoalId, setOpenRepeatGoalId] = useState<string | null>(null);
+  const [customRepeatDays, setCustomRepeatDays] = useState<number[]>([]);
+  const [polishing, setPolishing] = useState(false);
+  const [polishError, setPolishError] = useState<string | null>(null);
+
   const [pushStatus, setPushStatus] = useState<PushStatusInfo>({
     state: 'ready',
     deviceCount: 0,
@@ -41,10 +104,14 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [enablingPush, setEnablingPush] = useState(false);
 
   useEffect(() => {
-    if (initialDay) {
-      setSelectedDay(initialDay);
+    if (initialDay === 'tomorrow') {
+      setSelectedDate(addDaysIso(todayIso, 1));
+    } else if (initialDay === 'yesterday') {
+      setSelectedDate(addDaysIso(todayIso, -1));
+    } else if (initialDay === 'today') {
+      setSelectedDate(todayIso);
     }
-  }, [initialDay]);
+  }, [initialDay, todayIso]);
 
   useEffect(() => {
     let active = true;
@@ -56,23 +123,103 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     };
   }, []);
 
-  const todayIso = getLocalDateIso();
-  const targetDateIso =
-    selectedDay === 'yesterday'
-      ? addDaysIso(todayIso, -1)
-      : selectedDay === 'tomorrow'
-      ? addDaysIso(todayIso, 1)
-      : todayIso;
+  const weekDates = useMemo(
+    () => getDateRangeInclusive(todayIso, nextSundayIso),
+    [todayIso, nextSundayIso],
+  );
 
-  const noteText = morningNotes[targetDateIso] ?? '';
-  const cleanDate = formatCleanDate(targetDateIso);
+  const goalsForDay = dayGoals[selectedDate] || [];
+  const doneCount = goalsForDay.filter((g) => g.done).length;
+  const noteText = morningNotes[selectedDate] ?? '';
+  const cleanDate = formatCleanDate(selectedDate);
+  const canGoForward = selectedDate < nextSundayIso;
+  const isPastDay = selectedDate < todayIso;
+  const isTomorrow = selectedDate === addDaysIso(todayIso, 1);
+  const isToday = selectedDate === todayIso;
 
-  const placeholderText =
-    selectedDay === 'tomorrow'
-      ? 'Write out what you want to do tomorrow morning...'
-      : selectedDay === 'today'
-      ? "Today's morning plan..."
-      : "Yesterday's morning notes...";
+  const repeatUntilSunday = useMemo(
+    () =>
+      selectedDate > nextSundayIso ? getNextSundayIso(selectedDate) : nextSundayIso,
+    [selectedDate, nextSundayIso],
+  );
+
+  const handleSelectDate = (nextIso: string) => {
+    setSelectedDate(nextIso);
+    setOpenRepeatGoalId(null);
+    setEditingGoalId(null);
+    setPolishError(null);
+  };
+
+  const handleAddManualGoal = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newGoalInput.trim();
+    if (!trimmed) return;
+    onAddDayGoals(selectedDate, [trimmed]);
+    setNewGoalInput('');
+  };
+
+  const handleOpenRepeatPicker = (goal: DayGoalItem) => {
+    if (openRepeatGoalId === goal.id) {
+      setOpenRepeatGoalId(null);
+      return;
+    }
+    setOpenRepeatGoalId(goal.id);
+    if (goal.recurrence?.kind === 'custom-days' && goal.recurrence.days.length > 0) {
+      setCustomRepeatDays([...goal.recurrence.days]);
+    } else {
+      setCustomRepeatDays([getDayOfWeek(selectedDate)]);
+    }
+  };
+
+  const handleToggleCustomDay = (dayIndex: number) => {
+    setCustomRepeatDays((prev) =>
+      prev.includes(dayIndex)
+        ? prev.filter((d) => d !== dayIndex)
+        : [...prev, dayIndex].sort((a, b) => a - b),
+    );
+  };
+
+  const startInlineEdit = (goal: DayGoalItem) => {
+    setEditingGoalId(goal.id);
+    setEditingGoalText(goal.text);
+  };
+
+  const commitInlineEdit = (goalId: string) => {
+    const trimmed = editingGoalText.trim();
+    if (trimmed) {
+      onUpdateDayGoalText(selectedDate, goalId, trimmed);
+    }
+    setEditingGoalId(null);
+  };
+
+  const handlePolishNotes = async () => {
+    const raw = noteText.trim();
+    if (!raw || polishing) return;
+    setPolishing(true);
+    setPolishError(null);
+    try {
+      const resp = await fetch('/api/polish-goals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: raw }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        bullets?: string[];
+        error?: string;
+      };
+      if (!resp.ok || !data.ok || !Array.isArray(data.bullets) || data.bullets.length === 0) {
+        setPolishError(data.error || 'Could not polish notes right now.');
+        return;
+      }
+      onAddDayGoals(selectedDate, data.bullets);
+      onChangeNote(selectedDate, '');
+    } catch {
+      setPolishError('Network error while polishing notes.');
+    } finally {
+      setPolishing(false);
+    }
+  };
 
   const handleEnablePush = async () => {
     setEnablingPush(true);
@@ -91,51 +238,278 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
 
   return (
     <div className="tt-page tt-morning-page">
-      <div className="tt-morning-switcher" role="tablist" aria-label="Morning note day">
+      <div className="tt-goals-nav">
         <button
           type="button"
-          role="tab"
-          aria-selected={selectedDay === 'yesterday'}
-          className={`tt-morning-seg ${selectedDay === 'yesterday' ? 'is-active' : ''}`}
-          onClick={() => setSelectedDay('yesterday')}
+          className="tt-goals-arrow"
+          onClick={() => handleSelectDate(addDaysIso(selectedDate, -1))}
+          aria-label="Previous day"
         >
-          Yesterday
+          <ChevronLeft size={18} />
         </button>
+
         <button
           type="button"
-          role="tab"
-          aria-selected={selectedDay === 'today'}
-          className={`tt-morning-seg ${selectedDay === 'today' ? 'is-active' : ''}`}
-          onClick={() => setSelectedDay('today')}
+          className="tt-goals-date-btn"
+          onClick={() => handleSelectDate(todayIso)}
         >
-          Today
+          <h1 className="tt-morning-date">{cleanDate}</h1>
+          <span className="tt-goals-date-sub">
+            {isToday
+              ? 'Today'
+              : isTomorrow
+              ? 'Tomorrow'
+              : isPastDay
+              ? 'Past day · Tap to return to Today'
+              : 'Through Next Sunday'}
+          </span>
         </button>
+
         <button
           type="button"
-          role="tab"
-          aria-selected={selectedDay === 'tomorrow'}
-          className={`tt-morning-seg ${selectedDay === 'tomorrow' ? 'is-active' : ''}`}
-          onClick={() => setSelectedDay('tomorrow')}
+          className="tt-goals-arrow"
+          disabled={!canGoForward}
+          onClick={() => canGoForward && handleSelectDate(addDaysIso(selectedDate, 1))}
+          aria-label="Next day"
         >
-          Tomorrow
+          <ChevronRight size={18} />
         </button>
       </div>
 
-      <header className="tt-morning-header">
-        <h1 className="tt-morning-date">{cleanDate}</h1>
-      </header>
+      <div className="tt-goals-week-strip" role="tablist" aria-label="Days through next Sunday">
+        {weekDates.map((d) => {
+          const { weekday, dayNum } = formatChipDay(d);
+          const active = d === selectedDate;
+          const hasContent =
+            (dayGoals[d]?.length ?? 0) > 0 || Boolean(morningNotes[d]?.trim());
+          return (
+            <button
+              key={d}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={`tt-goals-week-pill ${active ? 'is-active' : ''} ${
+                d === todayIso ? 'is-today' : ''
+              }`}
+              onClick={() => handleSelectDate(d)}
+            >
+              <span className="tt-goals-week-wd">{weekday}</span>
+              <span className="tt-goals-week-num">{dayNum}</span>
+              {hasContent && <span className="tt-goals-week-dot" aria-hidden="true" />}
+            </button>
+          );
+        })}
+      </div>
 
-      <div className="tt-morning-paper">
+      <section className="tt-goals-card" aria-label="Goals checklist">
+        <div className="tt-goals-card-head">
+          <span className="tt-goals-card-title">Day Goals</span>
+          {goalsForDay.length > 0 && (
+            <span className="tt-goals-counter">
+              {doneCount}/{goalsForDay.length} done
+            </span>
+          )}
+        </div>
+
+        {goalsForDay.length === 0 ? (
+          <div className="tt-goals-empty">
+            No goals yet — add one below or write rough notes and tap Polish.
+          </div>
+        ) : (
+          <div className="tt-goals-list">
+            {goalsForDay.map((goal) => {
+              const badge = formatRecurrenceBadge(goal.recurrence);
+              const isRepeatOpen = openRepeatGoalId === goal.id;
+              const isEditing = editingGoalId === goal.id;
+
+              return (
+                <div
+                  key={goal.id}
+                  className={`tt-goal-item ${goal.done ? 'is-done' : ''}`}
+                >
+                  <div className="tt-goal-row">
+                    <button
+                      type="button"
+                      className={`tt-goal-check ${goal.done ? 'is-checked' : ''}`}
+                      onClick={() => onToggleDayGoal(selectedDate, goal.id)}
+                      aria-label={goal.done ? 'Mark not done' : 'Mark done'}
+                    >
+                      {goal.done && <Check size={13} strokeWidth={3} />}
+                    </button>
+
+                    <div className="tt-goal-content">
+                      {isEditing ? (
+                        <input
+                          type="text"
+                          className="tt-goal-edit-input"
+                          value={editingGoalText}
+                          autoFocus
+                          onChange={(e) => setEditingGoalText(e.target.value)}
+                          onBlur={() => commitInlineEdit(goal.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              commitInlineEdit(goal.id);
+                            } else if (e.key === 'Escape') {
+                              setEditingGoalId(null);
+                            }
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="tt-goal-text-btn"
+                          onClick={() => startInlineEdit(goal)}
+                        >
+                          <span className="tt-goal-text">{goal.text}</span>
+                        </button>
+                      )}
+                      {badge && <span className="tt-goal-repeat-badge">{badge}</span>}
+                    </div>
+
+                    <div className="tt-goal-actions">
+                      <button
+                        type="button"
+                        className={`tt-goal-icon-btn ${
+                          badge || isRepeatOpen ? 'is-active' : ''
+                        }`}
+                        onClick={() => handleOpenRepeatPicker(goal)}
+                        aria-label="Repeat goal"
+                      >
+                        <Repeat size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="tt-goal-icon-btn is-danger"
+                        onClick={() => onDeleteDayGoal(selectedDate, goal.id)}
+                        aria-label="Delete goal"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isRepeatOpen && (
+                    <div className="tt-goal-repeat-panel">
+                      <div className="tt-goal-repeat-quick">
+                        <button
+                          type="button"
+                          className={`tt-goal-preset-btn ${
+                            goal.recurrence?.kind === 'daily-until-sunday' ? 'is-selected' : ''
+                          }`}
+                          onClick={() => {
+                            onSetDayGoalRecurrence(selectedDate, goal.id, {
+                              kind: 'daily-until-sunday',
+                              untilDate: repeatUntilSunday,
+                            });
+                            setOpenRepeatGoalId(null);
+                          }}
+                        >
+                          Every day -&gt; Sun
+                        </button>
+                        {goal.recurrence && goal.recurrence.kind !== 'none' && (
+                          <button
+                            type="button"
+                            className="tt-goal-off-btn"
+                            onClick={() => {
+                              onSetDayGoalRecurrence(selectedDate, goal.id, {
+                                kind: 'none',
+                              });
+                              setOpenRepeatGoalId(null);
+                            }}
+                          >
+                            Off
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="tt-goal-custom-row">
+                        <div className="tt-goal-day-pills">
+                          {WEEKDAY_SHORT.map((lbl, idx) => {
+                            const picked = customRepeatDays.includes(idx);
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                className={`tt-goal-day-pill ${picked ? 'is-picked' : ''}`}
+                                onClick={() => handleToggleCustomDay(idx)}
+                                aria-label={WEEKDAY_LABELS[idx]}
+                              >
+                                {lbl}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <button
+                          type="button"
+                          className="tt-goal-apply-btn"
+                          disabled={customRepeatDays.length === 0}
+                          onClick={() => {
+                            onSetDayGoalRecurrence(selectedDate, goal.id, {
+                              kind: 'custom-days',
+                              days: customRepeatDays,
+                              untilDate: repeatUntilSunday,
+                            });
+                            setOpenRepeatGoalId(null);
+                          }}
+                        >
+                          Apply
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <form className="tt-goal-add-form" onSubmit={handleAddManualGoal}>
+          <input
+            type="text"
+            className="tt-goal-add-input"
+            value={newGoalInput}
+            onChange={(e) => setNewGoalInput(e.target.value)}
+            placeholder="Add a goal directly..."
+            aria-label="Add a goal"
+          />
+          <button
+            type="submit"
+            className="tt-goal-add-btn"
+            disabled={!newGoalInput.trim()}
+            aria-label="Add goal"
+          >
+            <Plus size={16} />
+          </button>
+        </form>
+      </section>
+
+      <section className="tt-morning-paper" aria-label="Unpolished notes">
+        <div className="tt-goals-scratch-head">
+          <span className="tt-goals-scratch-title">Draft notes</span>
+          <button
+            type="button"
+            className="tt-polish-btn"
+            disabled={!noteText.trim() || polishing}
+            onClick={() => void handlePolishNotes()}
+          >
+            <Sparkles size={14} />
+            <span>{polishing ? 'Polishing...' : 'Polish'}</span>
+          </button>
+        </div>
+
+        {polishError && <div className="tt-polish-error">{polishError}</div>}
+
         <textarea
-          aria-label={`Morning note for ${cleanDate}`}
+          aria-label={`Draft goals note for ${cleanDate}`}
           className="tt-morning-textarea"
           value={noteText}
-          placeholder={placeholderText}
-          onChange={(e) => onChangeNote(targetDateIso, e.target.value)}
+          placeholder="Write rough ideas like '6am coffee and wake up, create an app to track money, dinner at moms'..."
+          onChange={(e) => onChangeNote(selectedDate, e.target.value)}
         />
-      </div>
+      </section>
 
-      <section className="tt-morning-reminders" aria-label="Morning note notifications">
+      <section className="tt-morning-reminders" aria-label="Day Goals notifications">
         <div className="tt-morning-rem-top">
           <button
             type="button"
@@ -194,7 +568,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
         {(pushMessage || pushStatus.state === 'ios-needs-homescreen') && (
           <div className="tt-morning-hint">
             {pushMessage ||
-              'On iPhone, add this page to your Home Screen (Share -> Add to Home Screen) so 10 PM & 6 AM notifications arrive reliably.'}
+              'On iPhone, add this page to your Home Screen (Share -> Add to Home Screen) so night & morning alerts arrive reliably.'}
           </div>
         )}
       </section>

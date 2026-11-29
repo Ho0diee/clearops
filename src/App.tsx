@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { List, Moon, Timer } from 'lucide-react';
+import { List, Target, Timer } from 'lucide-react';
 import { useTrackerStore } from './hooks/useTrackerStore';
 import { useWakeLock } from './hooks/useWakeLock';
 import { TrackPage } from './components/TrackPage';
@@ -16,7 +16,7 @@ function parseInitialRoute(): { tab: PageTab; day?: MorningDayOffset } {
     const tabParam = params.get('tab');
     const dayParam = params.get('day');
     const tab: PageTab =
-      tabParam === 'morning'
+      tabParam === 'morning' || tabParam === 'goals'
         ? 'morning'
         : tabParam === 'timeline'
         ? 'timeline'
@@ -95,6 +95,11 @@ export const App: React.FC = () => {
     updateEntry,
     deleteEntry,
     setMorningNote,
+    addDayGoals,
+    toggleDayGoal,
+    updateDayGoalText,
+    deleteDayGoal,
+    setDayGoalRecurrence,
     updateMorningReminders,
   } = useTrackerStore();
 
@@ -136,8 +141,14 @@ export const App: React.FC = () => {
           <MorningNotesPage
             initialDay={morningInitialDay}
             morningNotes={state.morningNotes}
+            dayGoals={state.dayGoals}
             morningReminders={state.morningReminders}
             onChangeNote={setMorningNote}
+            onAddDayGoals={addDayGoals}
+            onToggleDayGoal={toggleDayGoal}
+            onUpdateDayGoalText={updateDayGoalText}
+            onDeleteDayGoal={deleteDayGoal}
+            onSetDayGoalRecurrence={setDayGoalRecurrence}
             onUpdateReminders={updateMorningReminders}
           />
         )}
@@ -170,8 +181,8 @@ export const App: React.FC = () => {
               setPage('morning');
             }}
           >
-            <Moon size={16} />
-            <span>Morning</span>
+            <Target size={16} />
+            <span>Day Goals</span>
           </button>
         </div>
       </nav>

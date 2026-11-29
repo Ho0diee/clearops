@@ -21,6 +21,7 @@ export const POST = handleSchedule(async (metadata) => {
     timezone,
     reminders: trackerState?.morningReminders,
     morningNotes: trackerState?.morningNotes,
+    dayGoals: trackerState?.dayGoals,
     sentLog: sentStore.sent,
   });
 

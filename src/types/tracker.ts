@@ -55,6 +55,20 @@ export type ActiveSession =
       draftNotes: string;
     };
 
+export type GoalRecurrence =
+  | { kind: 'none' }
+  | { kind: 'daily-until-sunday'; untilDate: string }
+  | { kind: 'custom-days'; days: number[]; untilDate: string };
+
+export interface DayGoalItem {
+  id: string;
+  text: string;
+  done: boolean;
+  seriesId?: string;
+  recurrence?: GoalRecurrence;
+  createdAtMs: number;
+}
+
 export interface TrackerState {
   sheetUrl: string;
   dataSheetUrl: string;
@@ -63,6 +77,7 @@ export interface TrackerState {
   entries: TimeEntry[];
   active: ActiveSession;
   morningNotes: Record<string, string>;
+  dayGoals: Record<string, DayGoalItem[]>;
   morningReminders: MorningReminderSettings;
   updatedAtMs: number;
 }

@@ -5,11 +5,14 @@ import {
   DEFAULT_MORNING_REMINDERS,
   INITIAL_CATEGORIES,
   type ActiveSession,
+  type DayGoalItem,
+  type GoalRecurrence,
   type MorningReminderSettings,
   type SheetsAuthStatus,
   type TimeEntry,
   type TrackerState,
 } from '../types/tracker.js';
+import { applyGoalRecurrenceToMap, makeGoalId } from '../utils/goalRecurrence.js';
 import { formatShortTime, getLocalDateIso } from '../utils/time.js';
 
 const STORAGE_KEY = 'timetrack_state_v1';
@@ -25,6 +28,7 @@ function createDefaultState(): TrackerState {
     entries: [],
     active: { mode: 'idle' },
     morningNotes: {},
+    dayGoals: {},
     morningReminders: { ...DEFAULT_MORNING_REMINDERS },
     updatedAtMs: 0,
   };
@@ -87,6 +91,28 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     }
   }
 
+  const dayGoals: Record<string, DayGoalItem[]> = {};
+  if (raw.dayGoals && typeof raw.dayGoals === 'object') {
+    for (const [k, list] of Object.entries(raw.dayGoals)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(list)) {
+        const cleaned = list
+          .filter((item): item is DayGoalItem => Boolean(item && typeof item === 'object' && typeof item.text === 'string'))
+          .map((item) => ({
+            id: typeof item.id === 'string' && item.id ? item.id : makeGoalId(),
+            text: item.text.trim(),
+            done: Boolean(item.done),
+            seriesId: typeof item.seriesId === 'string' && item.seriesId ? item.seriesId : undefined,
+            recurrence: item.recurrence,
+            createdAtMs: typeof item.createdAtMs === 'number' ? item.createdAtMs : 0,
+          }))
+          .filter((item) => item.text.length > 0);
+        if (cleaned.length > 0) {
+          dayGoals[k] = cleaned;
+        }
+      }
+    }
+  }
+
   const rawRem = raw.morningReminders;
   const morningReminders: MorningReminderSettings = {
     nightTime:
@@ -118,6 +144,7 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     entries,
     active,
     morningNotes,
+    dayGoals,
     morningReminders,
     updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : 0,
   };
@@ -742,6 +769,135 @@ export function useTrackerStore() {
     [updateState]
   );
 
+  const addDayGoals = useCallback(
+    (dateIso: string, texts: string[]) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      const cleaned = texts.map((t) => t.trim()).filter(Boolean);
+      if (cleaned.length === 0) return;
+      const nowMs = Date.now();
+      updateState(
+        (prev) => {
+          const existing = prev.dayGoals[dateIso] || [];
+          const added: DayGoalItem[] = cleaned.map((text, idx) => ({
+            id: makeGoalId(),
+            text,
+            done: false,
+            createdAtMs: nowMs + idx,
+          }));
+          return {
+            ...prev,
+            dayGoals: {
+              ...prev.dayGoals,
+              [dateIso]: [...existing, ...added],
+            },
+            updatedAtMs: nowMs,
+          };
+        },
+        true
+      );
+    },
+    [updateState]
+  );
+
+  const toggleDayGoal = useCallback(
+    (dateIso: string, goalId: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      const nowMs = Date.now();
+      updateState(
+        (prev) => {
+          const list = prev.dayGoals[dateIso] || [];
+          return {
+            ...prev,
+            dayGoals: {
+              ...prev.dayGoals,
+              [dateIso]: list.map((g) =>
+                g.id === goalId ? { ...g, done: !g.done } : g
+              ),
+            },
+            updatedAtMs: nowMs,
+          };
+        },
+        true
+      );
+    },
+    [updateState]
+  );
+
+  const updateDayGoalText = useCallback(
+    (dateIso: string, goalId: string, text: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      const nowMs = Date.now();
+      updateState(
+        (prev) => {
+          const list = prev.dayGoals[dateIso] || [];
+          return {
+            ...prev,
+            dayGoals: {
+              ...prev.dayGoals,
+              [dateIso]: list.map((g) =>
+                g.id === goalId ? { ...g, text: trimmed } : g
+              ),
+            },
+            updatedAtMs: nowMs,
+          };
+        },
+        true
+      );
+    },
+    [updateState]
+  );
+
+  const deleteDayGoal = useCallback(
+    (dateIso: string, goalId: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      const nowMs = Date.now();
+      updateState(
+        (prev) => {
+          const filtered = (prev.dayGoals[dateIso] || []).filter(
+            (g) => g.id !== goalId
+          );
+          const nextMap = { ...prev.dayGoals };
+          if (filtered.length > 0) {
+            nextMap[dateIso] = filtered;
+          } else {
+            delete nextMap[dateIso];
+          }
+          return {
+            ...prev,
+            dayGoals: nextMap,
+            updatedAtMs: nowMs,
+          };
+        },
+        true
+      );
+    },
+    [updateState]
+  );
+
+  const setDayGoalRecurrence = useCallback(
+    (dateIso: string, goalId: string, recurrence: GoalRecurrence) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      const nowMs = Date.now();
+      updateState(
+        (prev) => ({
+          ...prev,
+          dayGoals: applyGoalRecurrenceToMap(
+            prev.dayGoals,
+            dateIso,
+            goalId,
+            recurrence,
+            nowMs
+          ),
+          updatedAtMs: nowMs,
+        }),
+        true
+      );
+    },
+    [updateState]
+  );
+
   const updateMorningReminders = useCallback(
     (patch: Partial<MorningReminderSettings>) => {
       const nowMs = Date.now();
@@ -797,6 +953,11 @@ export function useTrackerStore() {
     updateEntry,
     deleteEntry,
     setMorningNote,
+    addDayGoals,
+    toggleDayGoal,
+    updateDayGoalText,
+    deleteDayGoal,
+    setDayGoalRecurrence,
     updateMorningReminders,
     refreshCategories,
     syncDateToDataSheet,

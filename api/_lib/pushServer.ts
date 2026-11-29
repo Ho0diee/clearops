@@ -2,6 +2,7 @@ import { BlobNotFoundError, get, put } from '@vercel/blob';
 import * as webpush from 'web-push';
 import {
   DEFAULT_MORNING_REMINDERS,
+  type DayGoalItem,
   type MorningReminderSettings,
   type TrackerState,
 } from '../../src/types/tracker.js';
@@ -331,6 +332,7 @@ export function evaluateMorningPushTriggers(params: {
   timezone?: string;
   reminders?: MorningReminderSettings | null;
   morningNotes?: Record<string, string> | null;
+  dayGoals?: Record<string, DayGoalItem[]> | null;
   sentLog?: Record<string, number> | null;
 }): MorningPushTrigger[] {
   const {
@@ -338,6 +340,7 @@ export function evaluateMorningPushTriggers(params: {
     timezone = DEFAULT_TIMEZONE,
     reminders = DEFAULT_MORNING_REMINDERS,
     morningNotes = {},
+    dayGoals = {},
     sentLog = {},
   } = params;
 
@@ -363,10 +366,10 @@ export function evaluateMorningPushTriggers(params: {
       triggers.push({
         key,
         payload: {
-          title: 'Plan Tomorrow Morning',
-          body: 'Write out what you want to do tomorrow morning.',
+          title: 'Plan Tomorrow · Day Goals',
+          body: 'Write down your goals for tomorrow.',
           tag: 'morning-plan-night',
-          url: '/?tab=morning&day=tomorrow',
+          url: '/?tab=goals&day=tomorrow',
         },
       });
     }
@@ -376,14 +379,23 @@ export function evaluateMorningPushTriggers(params: {
   if (minutesOfDay >= morning.minutes && minutesOfDay < morning.minutes + 15) {
     const key = `${dateIso}:morning:${morning.label}`;
     if (!sent[key]) {
-      const todayPlan = morningNotes?.[dateIso];
+      const todayGoals = dayGoals?.[dateIso] || [];
+      const openGoals = todayGoals.filter((g) => !g.done).map((g) => g.text);
+      const goalSummarySource =
+        openGoals.length > 0
+          ? openGoals
+          : todayGoals.map((g) => g.text);
+      const preview =
+        goalSummarySource.length > 0
+          ? formatNotePreview(goalSummarySource.slice(0, 3).join('\n'))
+          : formatNotePreview(morningNotes?.[dateIso]);
       triggers.push({
         key,
         payload: {
-          title: 'Morning Plan',
-          body: formatNotePreview(todayPlan),
+          title: 'Day Goals',
+          body: preview,
           tag: 'morning-plan-am',
-          url: '/?tab=morning&day=today',
+          url: '/?tab=goals&day=today',
         },
       });
     }

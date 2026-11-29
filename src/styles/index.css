@@ -973,66 +973,494 @@ html.is-dark-screen .tt-tab-count {
 }
 
 .tt-morning-page {
-  gap: 14px;
+  gap: 12px;
 }
 
-.tt-morning-switcher {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  padding: 4px;
-  background: #18181b;
+.tt-goals-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tt-goals-arrow {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
   border: 1px solid #27272a;
-  border-radius: 12px;
-}
-
-.tt-morning-seg {
-  padding: 8px 10px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: #a1a1aa;
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 600;
+  background: #18181b;
+  color: #e4e4e7;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
-.tt-morning-seg.is-active {
-  background: #27272a;
-  color: #f59e0b;
+.tt-goals-arrow:disabled {
+  opacity: 0.3;
+  cursor: default;
 }
 
-.tt-morning-header {
-  padding: 2px 4px;
+.tt-goals-date-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 6px;
+  text-align: center;
+  cursor: pointer;
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
 }
 
 .tt-morning-date {
   margin: 0;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.025em;
   color: #f4f4f5;
+}
+
+.tt-goals-date-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: #a1a1aa;
+}
+
+.tt-goals-week-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 1px;
+  scrollbar-width: none;
+}
+
+.tt-goals-week-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.tt-goals-week-pill {
+  flex: 1 0 46px;
+  min-width: 46px;
+  padding: 7px 4px;
+  border-radius: 11px;
+  border: 1px solid #27272a;
+  background: #18181b;
+  color: #a1a1aa;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  position: relative;
+}
+
+.tt-goals-week-pill.is-today {
+  border-color: #3f3f46;
+}
+
+.tt-goals-week-pill.is-active {
+  background: #27272a;
+  border-color: #f59e0b;
+  color: #f59e0b;
+}
+
+.tt-goals-week-wd {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.tt-goals-week-num {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-goals-week-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.75;
+}
+
+.tt-goals-card {
+  background: #161618;
+  border: 1px solid #27272a;
+  border-radius: 16px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tt-goals-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tt-goals-card-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #a1a1aa;
+}
+
+.tt-goals-counter {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4ade80;
+}
+
+.tt-goals-empty {
+  font-size: 14px;
+  line-height: 1.45;
+  color: #71717a;
+  padding: 4px 0;
+}
+
+.tt-goals-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tt-goal-item {
+  border: 1px solid #27272a;
+  background: #1c1c20;
+  border-radius: 11px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tt-goal-item.is-done {
+  opacity: 0.65;
+}
+
+.tt-goal-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.tt-goal-check {
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 2px solid #52525b;
+  background: transparent;
+  color: #0f0f10;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tt-goal-check.is-checked {
+  border-color: #22c55e;
+  background: #22c55e;
+}
+
+.tt-goal-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tt-goal-text-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font-family: inherit;
+  cursor: text;
+}
+
+.tt-goal-text {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: #f4f4f5;
+  word-break: break-word;
+}
+
+.tt-goal-item.is-done .tt-goal-text {
+  text-decoration: line-through;
+  color: #a1a1aa;
+}
+
+.tt-goal-edit-input {
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid #f59e0b;
+  background: #0f0f10;
+  color: #f4f4f5;
+  font-family: inherit;
+  font-size: 16px;
+}
+
+.tt-goal-repeat-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.tt-goal-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.tt-goal-icon-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #71717a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.tt-goal-icon-btn.is-active {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.tt-goal-icon-btn.is-danger:hover {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.12);
+}
+
+.tt-goal-repeat-panel {
+  border-top: 1px solid #27272a;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tt-goal-repeat-quick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tt-goal-preset-btn {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #3f3f46;
+  background: #27272a;
+  color: #e4e4e7;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tt-goal-preset-btn.is-selected {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.tt-goal-off-btn {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #3f3f46;
+  background: transparent;
+  color: #a1a1aa;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tt-goal-custom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tt-goal-day-pills {
+  display: flex;
+  gap: 4px;
+}
+
+.tt-goal-day-pill {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid #3f3f46;
+  background: #18181b;
+  color: #a1a1aa;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tt-goal-day-pill.is-picked {
+  border-color: #f59e0b;
+  background: #f59e0b;
+  color: #0f0f10;
+}
+
+.tt-goal-apply-btn {
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: none;
+  background: #f4f4f5;
+  color: #0f0f10;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tt-goal-apply-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tt-goal-add-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.tt-goal-add-input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid #27272a;
+  background: #0f0f10;
+  color: #f4f4f5;
+  font-family: inherit;
+  font-size: 16px;
+}
+
+.tt-goal-add-input::placeholder {
+  color: #71717a;
+}
+
+.tt-goal-add-input:focus {
+  outline: 1px solid #f59e0b;
+  border-color: #f59e0b;
+}
+
+.tt-goal-add-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid #3f3f46;
+  background: #27272a;
+  color: #f4f4f5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tt-goal-add-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .tt-morning-paper {
   background: #161618;
   border: 1px solid #27272a;
   border-radius: 16px;
-  padding: 14px 16px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tt-goals-scratch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tt-goals-scratch-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #a1a1aa;
+}
+
+.tt-polish-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  background: #f59e0b;
+  color: #0f0f10;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tt-polish-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tt-polish-error {
+  font-size: 12px;
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  border-radius: 8px;
+  padding: 6px 10px;
 }
 
 .tt-morning-textarea {
   width: 100%;
-  min-height: 44dvh;
+  min-height: 150px;
   border: none;
   background: transparent;
   color: #f4f4f5;
   caret-color: #f59e0b;
   font-family: inherit;
   font-size: 17px;
-  line-height: 1.6;
-  resize: none;
+  line-height: 1.55;
+  resize: vertical;
 }
 
 .tt-morning-textarea::placeholder {

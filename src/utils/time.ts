@@ -14,6 +14,38 @@ export function addDaysIso(isoDate: string, delta: number): string {
   return getLocalDateIso(dt.getTime());
 }
 
+export function getDayOfWeek(isoDate: string): number {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(y, m - 1, d).getDay();
+}
+
+export function getNextSundayIso(fromDateIso: string): string {
+  const dow = getDayOfWeek(fromDateIso);
+  const delta = dow === 0 ? 7 : 7 - dow;
+  return addDaysIso(fromDateIso, delta);
+}
+
+export function getDateRangeInclusive(startIso: string, endIso: string): string[] {
+  if (startIso > endIso) return [];
+  const dates: string[] = [];
+  let cur = startIso;
+  let guard = 0;
+  while (cur <= endIso && guard < 400) {
+    dates.push(cur);
+    if (cur === endIso) break;
+    cur = addDaysIso(cur, 1);
+    guard += 1;
+  }
+  return dates;
+}
+
+export function formatChipDay(isoDate: string): { weekday: string; dayNum: string } {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(dt);
+  return { weekday, dayNum: String(d) };
+}
+
 export function get6AmMsForDate(ms: number = Date.now()): number {
   const dt = new Date(ms);
   return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 6, 0, 0, 0).getTime();
