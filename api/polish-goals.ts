@@ -141,12 +141,12 @@ export async function POST(request: Request): Promise<Response> {
 
     const ai = new GoogleGenAI({ apiKey });
     const prompt = [
-      'Turn the following raw daily goals/notes into clean, concise, straightforward checklist items.',
+      'Rewrite the following raw daily notes/goals into concise, straightforward checklist items.',
       'Rules:',
-      '- Split distinct tasks, routines, or goals into separate items.',
-      '- Fix spelling/typos and remove filler words, keeping the meaning direct and action-oriented.',
-      '- Preserve specific times when mentioned (e.g., "6:00 AM — Coffee & wake up").',
-      '- Return JSON in the exact shape {"bullets": ["item 1", "item 2"]} with no leading bullet symbols.',
+      '- Fix typos, grammar, and wordy phrasing so each line is short, clear, and actionable.',
+      '- Keep specific times formatted cleanly at the start when mentioned (example: "6:00 AM — Wake up & coffee").',
+      '- Put each separate task or goal on its own line.',
+      '- Output ONLY the checklist lines with NO bullet symbols, numbering, JSON, or extra commentary.',
       '',
       'Raw notes:',
       text,
@@ -156,7 +156,6 @@ export async function POST(request: Request): Promise<Response> {
       model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
-        responseMimeType: 'application/json',
         temperature: 0.2,
       },
     });
