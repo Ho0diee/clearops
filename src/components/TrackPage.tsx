@@ -34,30 +34,48 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   const [idleNotes, setIdleNotes] = useState<string>('');
   const taskInputRef = useRef<HTMLInputElement | null>(null);
   const formAnchorRef = useRef<HTMLDivElement | null>(null);
-  const alignTimersRef = useRef<{ a: number | null; b: number | null }>({
-    a: null,
-    b: null,
-  });
+  const rafRef = useRef<number | null>(null);
+
+  const snapFormToViewport = useCallback(() => {
+    const el = formAnchorRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const vvH = window.visualViewport?.height ?? window.innerHeight;
+    const targetTop = Math.max(0, window.scrollY + rect.top - (vvH - rect.height) / 2);
+    window.scrollTo(0, targetTop);
+  }, []);
 
   const alignFormViewport = useCallback(() => {
-    const scrollToAnchor = () => {
-      formAnchorRef.current?.scrollIntoView({
-        block: 'center',
-        behavior: 'smooth',
-      });
-    };
-    if (alignTimersRef.current.a !== null) window.clearTimeout(alignTimersRef.current.a);
-    if (alignTimersRef.current.b !== null) window.clearTimeout(alignTimersRef.current.b);
-    alignTimersRef.current.a = window.setTimeout(scrollToAnchor, 70);
-    alignTimersRef.current.b = window.setTimeout(scrollToAnchor, 260);
-  }, []);
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+    }
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      snapFormToViewport();
+    });
+  }, [snapFormToViewport]);
 
   useEffect(() => {
-    return () => {
-      if (alignTimersRef.current.a !== null) window.clearTimeout(alignTimersRef.current.a);
-      if (alignTimersRef.current.b !== null) window.clearTimeout(alignTimersRef.current.b);
+    const vv = window.visualViewport;
+    const handleViewportResize = () => {
+      const activeId = (document.activeElement as HTMLElement | null)?.id;
+      if (
+        activeId === 'tt-category-select' ||
+        activeId === 'tt-exact-task' ||
+        activeId === 'tt-task-notes'
+      ) {
+        snapFormToViewport();
+      }
     };
-  }, []);
+
+    vv?.addEventListener('resize', handleViewportResize);
+    return () => {
+      vv?.removeEventListener('resize', handleViewportResize);
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, [snapFormToViewport]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
