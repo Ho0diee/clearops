@@ -73,6 +73,9 @@ export function TimelinePage({
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(() => new Set());
+  const [expandedSubcategories, setExpandedSubcategories] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editCategory, setEditCategory] = useState('');
   const [editTask, setEditTask] = useState('');
@@ -228,6 +231,18 @@ export function TimelinePage({
         next.delete(cat);
       } else {
         next.add(cat);
+      }
+      return next;
+    });
+  };
+
+  const toggleSubcategoryExpand = (subCompoundKey: string) => {
+    setExpandedSubcategories((prev) => {
+      const next = new Set(prev);
+      if (next.has(subCompoundKey)) {
+        next.delete(subCompoundKey);
+      } else {
+        next.add(subCompoundKey);
       }
       return next;
     });
@@ -558,6 +573,13 @@ export function TimelinePage({
                   <div className="tt-subcat-list">
                     {group.subcategories.map((sub, subIdx) => {
                       const subColor = getSubcategoryColor(group.category, subIdx);
+                      const subCompoundKey = `${group.category}::${sub.key}`;
+                      const isSubExpanded =
+                        expandedSubcategories.has(subCompoundKey) ||
+                        sub.items.some(
+                          (item) => item.entry !== null && editingId === item.entry.id,
+                        );
+
                       return (
                         <div
                           key={sub.key}
@@ -568,7 +590,12 @@ export function TimelinePage({
                             borderLeftColor: subColor.accent,
                           }}
                         >
-                          <div className="tt-subcat-head">
+                          <button
+                            type="button"
+                            className="tt-subcat-head"
+                            onClick={() => toggleSubcategoryExpand(subCompoundKey)}
+                            aria-expanded={isSubExpanded}
+                          >
                             <div className="tt-subcat-title-wrap">
                               <span
                                 className="tt-subcat-dot"
@@ -587,76 +614,85 @@ export function TimelinePage({
                               </span>
                             </div>
                             <span
-                              className="tt-subcat-total"
+                              className="tt-subcat-right"
                               style={{ color: subColor.text }}
                             >
-                              {formatDurationBrief(sub.totalMs)}
+                              <span className="tt-subcat-total">
+                                {formatDurationBrief(sub.totalMs)}
+                              </span>
+                              {isSubExpanded ? (
+                                <ChevronUp size={15} />
+                              ) : (
+                                <ChevronDown size={15} />
+                              )}
                             </span>
-                          </div>
+                          </button>
 
-                          <div className="tt-subcat-sessions">
-                            {sub.items.map((item) => {
-                              const isEditing =
-                                item.entry !== null && editingId === item.entry.id;
+                          {isSubExpanded && (
+                            <div className="tt-subcat-sessions">
+                              {sub.items.map((item) => {
+                                const isEditing =
+                                  item.entry !== null && editingId === item.entry.id;
 
-                              return (
-                                <div key={item.id} className="tt-subcat-session">
-                                  {isEditing && item.entry ? (
-                                    renderEditForm(item.entry)
-                                  ) : (
-                                    <>
-                                      <div className="tt-subcat-session-top">
-                                        <span className="tt-subcat-session-time">
-                                          {formatShortTime(item.startMs)} –{' '}
-                                          {item.isLive
-                                            ? 'Now'
-                                            : formatShortTime(item.endMs)}
-                                        </span>
-                                        <div className="tt-subcat-session-right">
-                                          <span
-                                            className={`tt-subcat-session-dur ${
-                                              item.isLive ? 'is-live' : ''
-                                            }`}
-                                          >
+                                return (
+                                  <div key={item.id} className="tt-subcat-session">
+                                    {isEditing && item.entry ? (
+                                      renderEditForm(item.entry)
+                                    ) : (
+                                      <>
+                                        <div className="tt-subcat-session-top">
+                                          <span className="tt-subcat-session-time">
+                                            {formatShortTime(item.startMs)} –{' '}
                                             {item.isLive
-                                              ? `${formatHms(item.durationMs)} · Live`
-                                              : formatDurationBrief(item.durationMs)}
+                                              ? 'Now'
+                                              : formatShortTime(item.endMs)}
                                           </span>
-                                          {!item.isLive && item.entry && (
-                                            <div className="tt-entry-actions">
-                                              <button
-                                                type="button"
-                                                className="tt-action-icon"
-                                                onClick={() => startEditing(item.entry!)}
-                                                aria-label="Edit entry"
-                                              >
-                                                <Pencil size={14} />
-                                              </button>
-                                              <button
-                                                type="button"
-                                                className="tt-action-icon is-danger"
-                                                onClick={() => onDeleteEntry(item.entry!.id)}
-                                                aria-label="Delete entry"
-                                              >
-                                                <Trash2 size={14} />
-                                              </button>
-                                            </div>
-                                          )}
+                                          <div className="tt-subcat-session-right">
+                                            <span
+                                              className={`tt-subcat-session-dur ${
+                                                item.isLive ? 'is-live' : ''
+                                              }`}
+                                            >
+                                              {item.isLive
+                                                ? `${formatHms(item.durationMs)} · Live`
+                                                : formatDurationBrief(item.durationMs)}
+                                            </span>
+                                            {!item.isLive && item.entry && (
+                                              <div className="tt-entry-actions">
+                                                <button
+                                                  type="button"
+                                                  className="tt-action-icon"
+                                                  onClick={() => startEditing(item.entry!)}
+                                                  aria-label="Edit entry"
+                                                >
+                                                  <Pencil size={14} />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  className="tt-action-icon is-danger"
+                                                  onClick={() => onDeleteEntry(item.entry!.id)}
+                                                  aria-label="Delete entry"
+                                                >
+                                                  <Trash2 size={14} />
+                                                </button>
+                                              </div>
+                                            )}
+                                          </div>
                                         </div>
-                                      </div>
-                                      {item.notes ? (
-                                        <p className="tt-entry-notes">{item.notes}</p>
-                                      ) : (
-                                        <p className="tt-entry-notes is-empty">
-                                          No notes recorded
-                                        </p>
-                                      )}
-                                    </>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
+                                        {item.notes ? (
+                                          <p className="tt-entry-notes">{item.notes}</p>
+                                        ) : (
+                                          <p className="tt-entry-notes is-empty">
+                                            No notes recorded
+                                          </p>
+                                        )}
+                                      </>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
