@@ -1,15 +1,15 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { ActiveSession, TimeEntry } from '../types/tracker';
 import { getCategoryColor } from '../utils/categoryColors';
 import { formatDurationBrief, formatShortTime } from '../utils/time';
 
 interface DayCalendarViewProps {
+  selectedDate: string;
   entries: TimeEntry[];
   active: ActiveSession;
   isToday: boolean;
   nowMs: number;
-  sortByCategory: boolean;
   categories: string[];
   onUpdateEntry: (id: string, patch: { category?: string; task?: string; notes?: string }) => void;
   onDeleteEntry: (id: string) => void;
@@ -25,8 +25,8 @@ interface RenderBlock {
   isLive: boolean;
 }
 
-const ZOOM_LEVELS = [40, 64, 100, 156, 230];
-const BASE_PX_PER_HOUR = 64;
+const ZOOM_LEVELS = [48, 90, 150, 240, 380, 560, 800];
+const BASE_PX_PER_HOUR = 150;
 
 function formatHourLabel(hour24: number): string {
   const h = ((hour24 % 24) + 24) % 24;
@@ -48,24 +48,39 @@ function getTouchDistance(touches: React.TouchList): number {
   return Math.hypot(dx, dy);
 }
 
+function computeReadableDefaultZoom(blocks: RenderBlock[]): number {
+  if (blocks.length === 0) return BASE_PX_PER_HOUR;
+  let shortestMins = 60;
+  for (const b of blocks) {
+    const mins = Math.max(6, (b.endMs - b.startMs) / 60_000);
+    if (mins < shortestMins) shortestMins = mins;
+  }
+  return Math.min(380, Math.max(150, Math.round((36 / shortestMins) * 60)));
+}
+
 export const DayCalendarView: React.FC<DayCalendarViewProps> = ({
+  selectedDate,
   entries,
   active,
   isToday,
   nowMs,
-  sortByCategory,
   categories,
   onUpdateEntry,
   onDeleteEntry,
 }) => {
-  const [pxPerHour, setPxPerHour] = useState<number>(BASE_PX_PER_HOUR);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editCategory, setEditCategory] = useState<string>('');
   const [editTask, setEditTask] = useState<string>('');
   const [editNotes, setEditNotes] = useState<string>('');
 
-  const pinchRef = useRef<{ initialDist: number; initialZoom: number } | null>(null);
+  const calScrollRef = useRef<HTMLDivElement | null>(null);
+  const centeredForKeyRef = useRef<string>('');
+  const pinchRef = useRef<{
+    initialDist: number;
+    initialZoom: number;
+    initialCenterPx: number;
+  } | null>(null);
 
   const blocks = useMemo<RenderBlock[]>(() => {
     const list: RenderBlock[] = entries.map((e) => ({
@@ -91,6 +106,21 @@ export const DayCalendarView: React.FC<DayCalendarViewProps> = ({
     return list.sort((a, b) => a.startMs - b.startMs);
   }, [entries, isToday, active, nowMs]);
 
+  const [pxPerHour, setPxPerHour] = useState<number>(() =>
+    computeReadableDefaultZoom(blocks)
+  );
+
+  // Reset to readable default zoom whenever switching date
+  useEffect(() => {
+    const nextZoom = computeReadableDefaultZoom(blocks);
+    setPxPerHour(nextZoom);
+    centeredForKeyRef.current = '';
+    setExpandedId(null);
+    setEditingId(null);
+    // Only reset zoom when selectedDate changes (preserve user's manual zoom during live updates)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDate]);
+
   const { startHour, endHour } = useMemo(() => {
     if (blocks.length === 0) {
       return { startHour: 6, endHour: 22 };
@@ -104,50 +134,70 @@ export const DayCalendarView: React.FC<DayCalendarViewProps> = ({
       if (sH < minHour) minHour = sH;
       if (eH > maxHour) maxHour = eH;
     }
+    if (isToday) {
+      const curH = new Date(nowMs).getHours();
+      if (curH < minHour) minHour = curH;
+      if (curH + 1 > maxHour) maxHour = curH + 1;
+    }
     return {
       startHour: Math.max(0, minHour),
       endHour: Math.min(24, Math.max(minHour + 1, maxHour)),
     };
-  }, [blocks]);
+  }, [blocks, isToday, nowMs]);
 
-  const categoryGroups = useMemo(() => {
-    const map = new Map<string, { category: string; blocks: RenderBlock[]; totalMs: number }>();
-    for (const b of blocks) {
-      const existing = map.get(b.category);
-      const dur = Math.max(0, b.endMs - b.startMs);
-      if (!existing) {
-        map.set(b.category, { category: b.category, blocks: [b], totalMs: dur });
-      } else {
-        existing.blocks.push(b);
-        existing.totalMs += dur;
-      }
+  // Auto-center scroll to current time of day (if today) or first block (if past day)
+  useEffect(() => {
+    const key = `${selectedDate}:${isToday ? 'today' : 'other'}`;
+    if (centeredForKeyRef.current === key) return;
+    const el = calScrollRef.current;
+    if (!el) return;
+
+    const raf = window.requestAnimationFrame(() => {
+      const targetMin = isToday
+        ? getMinuteOfDay(nowMs)
+        : blocks.length > 0
+        ? (getMinuteOfDay(blocks[0].startMs) + getMinuteOfDay(blocks[0].endMs)) / 2
+        : 9 * 60;
+      const clampedMin = Math.max(startHour * 60, Math.min(endHour * 60, targetMin));
+      const focusY = ((clampedMin - startHour * 60) / 60) * pxPerHour;
+      el.scrollTop = Math.max(0, focusY - el.clientHeight / 2);
+      centeredForKeyRef.current = key;
+    });
+
+    return () => window.cancelAnimationFrame(raf);
+  }, [selectedDate, isToday, nowMs, blocks, startHour, endHour, pxPerHour]);
+
+  const applyZoomAtFocalCenter = (nextZoom: number) => {
+    const el = calScrollRef.current;
+    if (!el) {
+      setPxPerHour(nextZoom);
+      return;
     }
-    const totalDayMs = Math.max(
-      1,
-      Array.from(map.values()).reduce((sum, g) => sum + g.totalMs, 0)
-    );
-    return Array.from(map.values())
-      .sort((a, b) => b.totalMs - a.totalMs)
-      .map((g) => ({
-        ...g,
-        pct: Math.round((g.totalMs / totalDayMs) * 100),
-      }));
-  }, [blocks]);
+    const centerPx = el.scrollTop + el.clientHeight / 2;
+    const ratio = nextZoom / pxPerHour;
+    setPxPerHour(nextZoom);
+    window.requestAnimationFrame(() => {
+      el.scrollTop = Math.max(0, centerPx * ratio - el.clientHeight / 2);
+    });
+  };
 
   const stepZoom = (delta: -1 | 1) => {
-    setPxPerHour((curr) => {
-      if (delta === 1) {
-        return ZOOM_LEVELS.find((z) => z > curr + 4) ?? ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
-      }
-      return [...ZOOM_LEVELS].reverse().find((z) => z < curr - 4) ?? ZOOM_LEVELS[0];
-    });
+    const next =
+      delta === 1
+        ? ZOOM_LEVELS.find((z) => z > pxPerHour + 4) ?? ZOOM_LEVELS[ZOOM_LEVELS.length - 1]
+        : [...ZOOM_LEVELS].reverse().find((z) => z < pxPerHour - 4) ?? ZOOM_LEVELS[0];
+    if (next !== pxPerHour) {
+      applyZoomAtFocalCenter(next);
+    }
   };
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length === 2) {
+      const el = calScrollRef.current;
       pinchRef.current = {
         initialDist: getTouchDistance(e.touches),
         initialZoom: pxPerHour,
+        initialCenterPx: el ? el.scrollTop + el.clientHeight / 2 : 0,
       };
     }
   };
@@ -156,8 +206,16 @@ export const DayCalendarView: React.FC<DayCalendarViewProps> = ({
     if (e.touches.length === 2 && pinchRef.current && pinchRef.current.initialDist > 0) {
       const dist = getTouchDistance(e.touches);
       const scale = dist / pinchRef.current.initialDist;
-      const next = Math.max(36, Math.min(260, Math.round(pinchRef.current.initialZoom * scale)));
+      const next = Math.max(40, Math.min(900, Math.round(pinchRef.current.initialZoom * scale)));
+      const { initialZoom, initialCenterPx } = pinchRef.current;
       setPxPerHour(next);
+      const el = calScrollRef.current;
+      if (el) {
+        const ratio = next / initialZoom;
+        window.requestAnimationFrame(() => {
+          el.scrollTop = Math.max(0, initialCenterPx * ratio - el.clientHeight / 2);
+        });
+      }
     }
   };
 
@@ -195,10 +253,7 @@ export const DayCalendarView: React.FC<DayCalendarViewProps> = ({
 
     if (editingId === blk.id && !blk.isLive) {
       return (
-        <div
-          className="tt-cal-edit"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="tt-cal-edit" onClick={(e) => e.stopPropagation()}>
           <select
             className="tt-select tt-select-sm"
             value={editCategory}
@@ -285,7 +340,12 @@ export const DayCalendarView: React.FC<DayCalendarViewProps> = ({
   };
 
   const hours = Array.from({ length: endHour - startHour + 1 }, (_, i) => startHour + i);
-  const gridHeight = Math.max(180, (endHour - startHour) * pxPerHour);
+  const gridHeight = Math.max(200, (endHour - startHour) * pxPerHour);
+  const nowMinutes = getMinuteOfDay(nowMs);
+  const nowLineTopPx =
+    isToday && nowMinutes >= startHour * 60 && nowMinutes <= endHour * 60
+      ? ((nowMinutes - startHour * 60) / 60) * pxPerHour
+      : null;
 
   return (
     <section className="tt-card tt-cal-card" aria-label="Colored day calendar">
@@ -315,170 +375,105 @@ export const DayCalendarView: React.FC<DayCalendarViewProps> = ({
         <span className="tt-cal-hint">Tap block for notes</span>
       </div>
 
-      {blocks.length === 0 ? (
-        <div className="tt-empty-day">No blocks logged yet for this day.</div>
-      ) : sortByCategory ? (
-        <div
-          className="tt-cal-cat-list"
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-        >
-          {categoryGroups.map((group) => {
-            const theme = getCategoryColor(group.category);
-            return (
-              <div key={group.category} className="tt-cat-group">
+      <div
+        ref={calScrollRef}
+        className="tt-cal-scroll"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+      >
+        <div className="tt-cal-grid" style={{ height: `${gridHeight}px` }}>
+          {hours.slice(0, -1).map((h) => (
+            <div
+              key={h}
+              className="tt-cal-hour"
+              style={{
+                top: `${(h - startHour) * pxPerHour}px`,
+                height: `${pxPerHour}px`,
+              }}
+            >
+              <span className="tt-cal-hour-label">{formatHourLabel(h)}</span>
+              <div className="tt-cal-hour-line" />
+              {pxPerHour >= 140 && (
+                <div className="tt-cal-subline" style={{ top: '50%' }} />
+              )}
+              {pxPerHour >= 280 && (
+                <>
+                  <div className="tt-cal-subline" style={{ top: '25%' }} />
+                  <div className="tt-cal-subline" style={{ top: '75%' }} />
+                </>
+              )}
+            </div>
+          ))}
+
+          {nowLineTopPx !== null && (
+            <div className="tt-cal-now-line" style={{ top: `${nowLineTopPx}px` }}>
+              <span className="tt-cal-now-dot" aria-hidden="true" />
+            </div>
+          )}
+
+          <div className="tt-cal-blocks-layer">
+            {blocks.map((blk) => {
+              const startMin = Math.max(startHour * 60, getMinuteOfDay(blk.startMs));
+              const rawEndMin = getMinuteOfDay(blk.endMs);
+              const endMin =
+                rawEndMin > startMin ? Math.min(endHour * 60, rawEndMin) : endHour * 60;
+              const durMs = Math.max(0, blk.endMs - blk.startMs);
+              const topPx = ((startMin - startHour * 60) / 60) * pxPerHour;
+              const heightPx = Math.max(26, ((endMin - startMin) / 60) * pxPerHour);
+              const isExpanded = expandedId === blk.id;
+              const theme = getCategoryColor(blk.category);
+
+              return (
                 <div
-                  className="tt-cat-group-header"
+                  key={blk.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isExpanded}
+                  className={`tt-cal-block is-timed ${isExpanded ? 'is-expanded' : ''} ${
+                    blk.isLive ? 'is-live' : ''
+                  }`.trim()}
                   style={{
+                    top: `${topPx}px`,
+                    ...(isExpanded
+                      ? { minHeight: `${Math.max(heightPx, 88)}px`, height: 'auto' }
+                      : { height: `${heightPx}px` }),
                     background: theme.bg,
                     borderColor: theme.border,
                     borderLeftColor: theme.accent,
                     color: theme.text,
                   }}
-                >
-                  <span className="tt-cat-group-name">{group.category}</span>
-                  <span className="tt-cat-group-stats">
-                    {formatDurationBrief(group.totalMs)} · {group.pct}%
-                  </span>
-                </div>
-
-                <div className="tt-cat-group-blocks">
-                  {group.blocks.map((blk) => {
-                    const durMs = Math.max(0, blk.endMs - blk.startMs);
-                    const durHours = durMs / 3_600_000;
-                    const minH = Math.max(36, Math.round(durHours * pxPerHour));
-                    const isExpanded = expandedId === blk.id;
-
-                    return (
-                      <div
-                        key={blk.id}
-                        role="button"
-                        tabIndex={0}
-                        aria-expanded={isExpanded}
-                        className={`tt-cal-block is-flow ${isExpanded ? 'is-expanded' : ''}`}
-                        style={{
-                          minHeight: `${minH}px`,
-                          background: theme.bg,
-                          borderColor: theme.border,
-                          borderLeftColor: theme.accent,
-                          color: theme.text,
-                        }}
-                        onClick={() =>
-                          setExpandedId((curr) => (curr === blk.id ? null : blk.id))
-                        }
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            setExpandedId((curr) => (curr === blk.id ? null : blk.id));
-                          }
-                        }}
-                      >
-                        <div className="tt-cal-block-head">
-                          <span className="tt-cal-block-title">
-                            {blk.task || blk.category}
-                          </span>
-                          <span className="tt-cal-block-dur">
-                            {formatShortTime(blk.startMs)} · {formatDurationBrief(durMs)}
-                          </span>
-                        </div>
-                        {!isExpanded && blk.notes && minH >= 56 && (
-                          <div className="tt-cal-block-preview">{blk.notes}</div>
-                        )}
-                        {isExpanded && renderExpandedDetails(blk)}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div
-          className="tt-cal-scroll"
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-        >
-          <div className="tt-cal-grid" style={{ height: `${gridHeight}px` }}>
-            {hours.slice(0, -1).map((h) => (
-              <div
-                key={h}
-                className="tt-cal-hour"
-                style={{
-                  top: `${(h - startHour) * pxPerHour}px`,
-                  height: `${pxPerHour}px`,
-                }}
-              >
-                <span className="tt-cal-hour-label">{formatHourLabel(h)}</span>
-                <div className="tt-cal-hour-line" />
-              </div>
-            ))}
-
-            <div className="tt-cal-blocks-layer">
-              {blocks.map((blk) => {
-                const startMin = Math.max(startHour * 60, getMinuteOfDay(blk.startMs));
-                const rawEndMin = getMinuteOfDay(blk.endMs);
-                const endMin =
-                  rawEndMin > startMin ? Math.min(endHour * 60, rawEndMin) : endHour * 60;
-                const durMs = Math.max(0, blk.endMs - blk.startMs);
-                const topPx = ((startMin - startHour * 60) / 60) * pxPerHour;
-                const heightPx = Math.max(24, ((endMin - startMin) / 60) * pxPerHour);
-                const isExpanded = expandedId === blk.id;
-                const theme = getCategoryColor(blk.category);
-
-                return (
-                  <div
-                    key={blk.id}
-                    role="button"
-                    tabIndex={0}
-                    aria-expanded={isExpanded}
-                    className={`tt-cal-block is-timed ${isExpanded ? 'is-expanded' : ''} ${
-                      blk.isLive ? 'is-live' : ''
-                    }`.trim()}
-                    style={{
-                      top: `${topPx}px`,
-                      ...(isExpanded
-                        ? { minHeight: `${Math.max(heightPx, 86)}px`, height: 'auto' }
-                        : { height: `${heightPx}px` }),
-                      background: theme.bg,
-                      borderColor: theme.border,
-                      borderLeftColor: theme.accent,
-                      color: theme.text,
-                    }}
-                    onClick={() =>
-                      setExpandedId((curr) => (curr === blk.id ? null : blk.id))
+                  onClick={() =>
+                    setExpandedId((curr) => (curr === blk.id ? null : blk.id))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setExpandedId((curr) => (curr === blk.id ? null : blk.id));
                     }
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setExpandedId((curr) => (curr === blk.id ? null : blk.id));
-                      }
-                    }}
-                  >
-                    <div className="tt-cal-block-head">
-                      <span className="tt-cal-block-title">
-                        {blk.task ? `${blk.category} · ${blk.task}` : blk.category}
-                      </span>
-                      <span className="tt-cal-block-dur">
-                        {blk.isLive ? 'Now · ' : ''}
-                        {formatDurationBrief(durMs)}
-                      </span>
-                    </div>
-
-                    {!isExpanded && blk.notes && heightPx >= 58 && (
-                      <div className="tt-cal-block-preview">{blk.notes}</div>
-                    )}
-
-                    {isExpanded && renderExpandedDetails(blk)}
+                  }}
+                >
+                  <div className="tt-cal-block-head">
+                    <span className="tt-cal-block-title">
+                      {blk.task ? `${blk.category} · ${blk.task}` : blk.category}
+                    </span>
+                    <span className="tt-cal-block-dur">
+                      {blk.isLive ? 'Now · ' : ''}
+                      {formatDurationBrief(durMs)}
+                    </span>
                   </div>
-                );
-              })}
-            </div>
+
+                  {!isExpanded && blk.notes && heightPx >= 56 && (
+                    <div className="tt-cal-block-preview">{blk.notes}</div>
+                  )}
+
+                  {isExpanded && renderExpandedDetails(blk)}
+                </div>
+              );
+            })}
           </div>
         </div>
-      )}
+      </div>
     </section>
   );
 };

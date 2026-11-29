@@ -44,8 +44,10 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
   const [sortByCategory, setSortByCategory] = useState<boolean>(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  // Notes start EXPANDED by default
+  // Notes in List view start EXPANDED by default
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+  // Categories in By Category view start COLLAPSED by default
+  const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editCategory, setEditCategory] = useState<string>('');
   const [editTask, setEditTask] = useState<string>('');
@@ -61,6 +63,10 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
     }, 500);
     return () => window.clearInterval(id);
   }, [isToday, active.mode]);
+
+  useEffect(() => {
+    setExpandedCategories({});
+  }, [selectedDate]);
 
   const dayEntries = useMemo(() => {
     return entries
@@ -92,7 +98,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
       ? active.startedAtMs
       : null;
 
-  const categoryListGroups = useMemo(() => {
+  const categoryGroups = useMemo(() => {
     if (!sortByCategory) return [];
     const map = new Map<
       string,
@@ -135,6 +141,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
       .sort((a, b) => b.totalMs - a.totalMs)
       .map((g) => ({
         ...g,
+        count: g.items.length + (g.includesLive ? 1 : 0),
         pct: Math.round((g.totalMs / totalMs) * 100),
       }));
   }, [sortByCategory, dayEntries, isToday, active, runningMsToday, totalTrackedMs]);
@@ -143,6 +150,13 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
     setCollapsedIds((prev) => ({
       ...prev,
       [entryId]: !prev[entryId],
+    }));
+  };
+
+  const toggleCategoryExpanded = (cat: string) => {
+    setExpandedCategories((prev) => ({
+      ...prev,
+      [cat]: !prev[cat],
     }));
   };
 
@@ -334,6 +348,102 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
     );
   };
 
+  const renderCategoryItemRow = (entry: TimeEntry) => {
+    const durMs = Math.max(0, entry.endMs - entry.startMs);
+    const isEditing = editingId === entry.id;
+    const editOptions =
+      editCategory && !categories.includes(editCategory)
+        ? [editCategory, ...categories]
+        : categories;
+
+    return (
+      <div key={entry.id} className="tt-cat-item-row">
+        {isEditing ? (
+          <div className="tt-edit-box">
+            <select
+              className="tt-select tt-select-sm"
+              value={editCategory}
+              onChange={(e) => setEditCategory(e.target.value)}
+            >
+              {editOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              className="tt-input tt-select-sm"
+              value={editTask}
+              onChange={(e) => setEditTask(e.target.value)}
+              placeholder="Exact task…"
+            />
+            <textarea
+              className="tt-textarea tt-textarea-sm"
+              rows={2}
+              value={editNotes}
+              onChange={(e) => setEditNotes(e.target.value)}
+              placeholder="Notes…"
+            />
+            <div className="tt-edit-actions">
+              <button
+                type="button"
+                className="tt-btn-sm tt-btn-save"
+                onClick={() => saveEdit(entry.id)}
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                className="tt-btn-sm tt-btn-ghost"
+                onClick={() => setEditingId(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="tt-cat-item-top">
+              <span className="tt-cat-item-task">{entry.task || 'Untitled task'}</span>
+              <span className="tt-cat-item-time">
+                {formatShortTime(entry.startMs)} – {formatShortTime(entry.endMs)} ·{' '}
+                {formatDurationBrief(durMs)}
+              </span>
+            </div>
+            <div className="tt-notes-row">
+              <p className={`tt-entry-notes ${entry.notes ? '' : 'is-empty'}`}>
+                {entry.notes || 'No notes recorded'}
+              </p>
+              <div className="tt-entry-actions">
+                <button
+                  type="button"
+                  className="tt-action-icon"
+                  aria-label="Edit entry"
+                  onClick={() => beginEdit(entry)}
+                >
+                  <Pencil size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="tt-action-icon is-danger"
+                  aria-label="Delete entry"
+                  onClick={() => {
+                    if (window.confirm('Delete this time entry?')) {
+                      onDeleteEntry(entry.id);
+                    }
+                  }}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="tt-page">
       <section className="tt-card tt-date-nav-card">
@@ -371,9 +481,12 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
             <button
               type="button"
               role="tab"
-              aria-selected={viewMode === 'list'}
-              className={`tt-view-btn ${viewMode === 'list' ? 'is-active' : ''}`}
-              onClick={() => setViewMode('list')}
+              aria-selected={!sortByCategory && viewMode === 'list'}
+              className={`tt-view-btn ${!sortByCategory && viewMode === 'list' ? 'is-active' : ''}`}
+              onClick={() => {
+                setSortByCategory(false);
+                setViewMode('list');
+              }}
             >
               <List size={14} />
               <span>List</span>
@@ -381,9 +494,12 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
             <button
               type="button"
               role="tab"
-              aria-selected={viewMode === 'calendar'}
-              className={`tt-view-btn ${viewMode === 'calendar' ? 'is-active' : ''}`}
-              onClick={() => setViewMode('calendar')}
+              aria-selected={!sortByCategory && viewMode === 'calendar'}
+              className={`tt-view-btn ${!sortByCategory && viewMode === 'calendar' ? 'is-active' : ''}`}
+              onClick={() => {
+                setSortByCategory(false);
+                setViewMode('calendar');
+              }}
             >
               <CalendarDays size={14} />
               <span>Calendar</span>
@@ -428,13 +544,92 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
         </div>
       </section>
 
-      {viewMode === 'calendar' ? (
+      {sortByCategory ? (
+        <div className="tt-timeline-list">
+          {categoryGroups.length === 0 ? (
+            <div className="tt-card tt-empty-day">
+              Nothing logged for {formatShortDateHeader(selectedDate)} yet.
+            </div>
+          ) : (
+            categoryGroups.map((group) => {
+              const theme = getCategoryColor(group.category);
+              const isOpen = Boolean(expandedCategories[group.category]);
+              return (
+                <article
+                  key={group.category}
+                  className="tt-card tt-cat-accordion-card"
+                  style={{
+                    borderColor: theme.border,
+                    borderLeftColor: theme.accent,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="tt-cat-accordion-btn"
+                    aria-expanded={isOpen}
+                    onClick={() => toggleCategoryExpanded(group.category)}
+                    style={{ background: theme.bg, color: theme.text }}
+                  >
+                    <div className="tt-cat-accordion-top">
+                      <div className="tt-cat-accordion-left">
+                        <span className="tt-cat-group-name">{group.category}</span>
+                        <span className="tt-cat-accordion-count">
+                          {group.count} {group.count === 1 ? 'block' : 'blocks'}
+                        </span>
+                      </div>
+                      <div className="tt-cat-accordion-right">
+                        <span className="tt-cat-group-stats">
+                          {formatDurationBrief(group.totalMs)} · {group.pct}%
+                        </span>
+                        <span className="tt-chevron" aria-hidden="true">
+                          {isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="tt-cat-bar-track">
+                      <div
+                        className="tt-cat-bar-fill"
+                        style={{
+                          width: `${Math.max(4, group.pct)}%`,
+                          background: theme.accent,
+                        }}
+                      />
+                    </div>
+                  </button>
+
+                  {isOpen && (
+                    <div className="tt-cat-accordion-body">
+                      {group.items.map((entry) => renderCategoryItemRow(entry))}
+                      {group.includesLive && isToday && active.mode === 'running' && (
+                        <div className="tt-cat-item-row is-live">
+                          <div className="tt-cat-item-top">
+                            <span className="tt-cat-item-task">
+                              {active.task || 'Currently tracking…'}
+                            </span>
+                            <span className="tt-cat-item-time is-live">
+                              {formatShortTime(active.startedAtMs)} – Now ·{' '}
+                              {formatDurationBrief(runningMsToday)}
+                            </span>
+                          </div>
+                          {active.notes && (
+                            <p className="tt-entry-notes">{active.notes}</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })
+          )}
+        </div>
+      ) : viewMode === 'calendar' ? (
         <DayCalendarView
+          selectedDate={selectedDate}
           entries={dayEntries}
           active={active}
           isToday={isToday}
           nowMs={nowMs}
-          sortByCategory={sortByCategory}
           categories={categories}
           onUpdateEntry={onUpdateEntry}
           onDeleteEntry={onDeleteEntry}
@@ -447,57 +642,25 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
             </div>
           )}
 
-          {sortByCategory ? (
-            categoryListGroups.map((group) => {
-              const theme = getCategoryColor(group.category);
-              return (
-                <div key={group.category} className="tt-cat-group">
-                  <div
-                    className="tt-cat-group-header"
-                    style={{
-                      background: theme.bg,
-                      borderColor: theme.border,
-                      borderLeftColor: theme.accent,
-                      color: theme.text,
-                    }}
-                  >
-                    <span className="tt-cat-group-name">{group.category}</span>
-                    <span className="tt-cat-group-stats">
-                      {formatDurationBrief(group.totalMs)} · {group.pct}%
+          {dayEntries.map((entry) => {
+            const gapAfter = gapsByAfterEntryId[entry.id];
+            return (
+              <React.Fragment key={entry.id}>
+                {renderEntryCard(entry)}
+                {gapAfter && (
+                  <div className="tt-gap-divider">
+                    <AlertTriangle size={13} />
+                    <span>
+                      Empty gap: {formatShortTime(gapAfter.startMs)} –{' '}
+                      {formatShortTime(gapAfter.endMs)} (
+                      {formatDurationBrief(gapAfter.durationMs)})
                     </span>
                   </div>
-                  <div className="tt-cat-group-blocks">
-                    {group.items.map((entry) => (
-                      <React.Fragment key={entry.id}>{renderEntryCard(entry)}</React.Fragment>
-                    ))}
-                    {group.includesLive && renderLiveCard()}
-                  </div>
-                </div>
-              );
-            })
-          ) : (
-            <>
-              {dayEntries.map((entry) => {
-                const gapAfter = gapsByAfterEntryId[entry.id];
-                return (
-                  <React.Fragment key={entry.id}>
-                    {renderEntryCard(entry)}
-                    {gapAfter && (
-                      <div className="tt-gap-divider">
-                        <AlertTriangle size={13} />
-                        <span>
-                          Empty gap: {formatShortTime(gapAfter.startMs)} –{' '}
-                          {formatShortTime(gapAfter.endMs)} (
-                          {formatDurationBrief(gapAfter.durationMs)})
-                        </span>
-                      </div>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-              {renderLiveCard()}
-            </>
-          )}
+                )}
+              </React.Fragment>
+            );
+          })}
+          {renderLiveCard()}
 
           {isToday && active.mode === 'negative' && (
             <div className="tt-transition-row">
