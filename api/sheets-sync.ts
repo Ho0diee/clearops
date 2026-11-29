@@ -1,0 +1,129 @@
+import {
+  DEFAULT_CATEGORIES_SHEET_URL,
+  DEFAULT_DATA_SHEET_ID,
+  DEFAULT_DATA_SHEET_URL,
+} from '../src/types/tracker.js';
+import {
+  extractSpreadsheetId,
+  getGoogleAccessToken,
+  loadGoogleAuthState,
+  syncDayTabToGoogleSheet,
+} from './_lib/googleSheets.js';
+
+interface SheetRowInput {
+  startTime: string;
+  endTime: string;
+  category: string;
+  task: string;
+  notes: string;
+}
+
+function corsHeaders(request: Request): Record<string, string> {
+  const origin = request.headers.get('origin') || '*';
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Cache-Control': 'no-store',
+  };
+}
+
+export async function OPTIONS(request: Request): Promise<Response> {
+  return new Response(null, { status: 204, headers: corsHeaders(request) });
+}
+
+export async function GET(request: Request): Promise<Response> {
+  const headers = corsHeaders(request);
+  try {
+    const auth = await loadGoogleAuthState();
+    return Response.json(
+      {
+        ok: true,
+        connected: Boolean(auth.refreshToken),
+        email: auth.connectedEmail,
+        hasClientCreds: Boolean(auth.clientId && auth.clientSecret),
+        dataSheetUrl: DEFAULT_DATA_SHEET_URL,
+        categoriesSheetUrl: DEFAULT_CATEGORIES_SHEET_URL,
+      },
+      { status: 200, headers }
+    );
+  } catch (err) {
+    return Response.json(
+      {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Status check failed',
+      },
+      { status: 500, headers }
+    );
+  }
+}
+
+export async function POST(request: Request): Promise<Response> {
+  const headers = corsHeaders(request);
+  try {
+    const body = (await request.json()) as {
+      date?: string;
+      entries?: SheetRowInput[];
+      dataSheetUrl?: string;
+    };
+
+    const dateIso = (body.date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
+      return Response.json(
+        { ok: false, error: 'Valid YYYY-MM-DD date is required.' },
+        { status: 400, headers }
+      );
+    }
+
+    const auth = await loadGoogleAuthState();
+    if (!auth.refreshToken) {
+      return Response.json(
+        {
+          ok: false,
+          needsAuth: true,
+          error: 'Connect Google Sheets first to sync daily data.',
+        },
+        { status: 401, headers }
+      );
+    }
+
+    const spreadsheetId =
+      extractSpreadsheetId(body.dataSheetUrl || '') || DEFAULT_DATA_SHEET_ID;
+    const accessToken = await getGoogleAccessToken(auth);
+
+    const rows = Array.isArray(body.entries)
+      ? body.entries.map((entry) => [
+          String(entry.startTime || ''),
+          String(entry.endTime || ''),
+          String(entry.category || ''),
+          String(entry.task || ''),
+          String(entry.notes || ''),
+        ])
+      : [];
+
+    const result = await syncDayTabToGoogleSheet({
+      spreadsheetId,
+      accessToken,
+      dateIso,
+      rows,
+    });
+
+    return Response.json(
+      {
+        ok: true,
+        date: dateIso,
+        createdTab: result.createdTab,
+        rowCount: result.rowCount,
+      },
+      { status: 200, headers }
+    );
+  } catch (err) {
+    return Response.json(
+      {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Google Sheet daily sync failed',
+      },
+      { status: 500, headers }
+    );
+  }
+}

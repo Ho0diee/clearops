@@ -1,9 +1,26 @@
+export const DEFAULT_DATA_SHEET_ID = '1Jj6sw_Fx_uoIQrujC1PIPLXS8HItufKG24WvjO-JN18';
+export const DEFAULT_DATA_SHEET_URL =
+  'https://docs.google.com/spreadsheets/d/1Jj6sw_Fx_uoIQrujC1PIPLXS8HItufKG24WvjO-JN18/edit?usp=drivesdk';
+
+export const DEFAULT_CATEGORIES_SHEET_ID = '1o_n6aPaAbRy0P4xg5026Dq_k5RQrMBhqqjy31PYy2iI';
+export const DEFAULT_CATEGORIES_SHEET_URL =
+  'https://docs.google.com/spreadsheets/d/1o_n6aPaAbRy0P4xg5026Dq_k5RQrMBhqqjy31PYy2iI/edit?usp=drivesdk';
+
+export const INITIAL_CATEGORIES = [
+  'Self Inprovement',
+  'AudioBook App',
+  'Community Resources Page',
+  'Dads Assistance',
+  'School',
+];
+
 export interface TimeEntry {
   id: string;
   date: string;
   startMs: number;
   endMs: number;
   category: string;
+  task: string;
   notes: string;
   createdAtMs: number;
   updatedAtMs: number;
@@ -15,20 +32,29 @@ export type ActiveSession =
       mode: 'running';
       startedAtMs: number;
       category: string;
+      task: string;
       notes: string;
     }
   | {
       mode: 'negative';
       stoppedAtMs: number;
       draftCategory: string;
+      draftTask: string;
       draftNotes: string;
     };
 
 export interface TrackerState {
   sheetUrl: string;
+  dataSheetUrl: string;
   categories: string[];
   lastCategoriesSyncMs: number | null;
   entries: TimeEntry[];
   active: ActiveSession;
   updatedAtMs: number;
+}
+
+export interface SheetsAuthStatus {
+  connected: boolean;
+  email: string | null;
+  hasClientCreds: boolean;
 }

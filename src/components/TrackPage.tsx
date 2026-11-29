@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Play, RefreshCw, Square, Table2 } from 'lucide-react';
-import type { ActiveSession } from '../types/tracker';
+import { Link2, Play, RefreshCw, Square } from 'lucide-react';
+import type { ActiveSession, SheetsAuthStatus } from '../types/tracker';
 import {
   formatFullDate,
   formatHms,
@@ -11,12 +11,12 @@ import {
 interface TrackPageProps {
   active: ActiveSession;
   categories: string[];
-  sheetUrl: string;
+  sheetsAuth: SheetsAuthStatus;
   categoriesLoading: boolean;
   categoriesError: string | null;
-  onStart: (category: string, notes: string) => void;
+  onStart: (category: string, task: string, notes: string) => void;
   onStop: () => void;
-  onUpdateActiveFields: (patch: { category?: string; notes?: string }) => void;
+  onUpdateActiveFields: (patch: { category?: string; task?: string; notes?: string }) => void;
   onResetToIdle: () => void;
   onRefreshCategories: () => void;
   onOpenSheetModal: () => void;
@@ -25,7 +25,7 @@ interface TrackPageProps {
 export const TrackPage: React.FC<TrackPageProps> = ({
   active,
   categories,
-  sheetUrl,
+  sheetsAuth,
   categoriesLoading,
   categoriesError,
   onStart,
@@ -36,9 +36,10 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   onOpenSheetModal,
 }) => {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [idleCategory, setIdleCategory] = useState<string>(categories[0] || 'Deep Work');
+  const [idleCategory, setIdleCategory] = useState<string>(categories[0] || 'Self Inprovement');
+  const [idleTask, setIdleTask] = useState<string>('');
   const [idleNotes, setIdleNotes] = useState<string>('');
-  const notesInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const taskInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -67,6 +68,13 @@ export const TrackPage: React.FC<TrackPageProps> = ({
       ? active.draftCategory
       : idleCategory;
 
+  const currentTask =
+    active.mode === 'running'
+      ? active.task
+      : active.mode === 'negative'
+      ? active.draftTask
+      : idleTask;
+
   const currentNotes =
     active.mode === 'running'
       ? active.notes
@@ -83,17 +91,17 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   let statusText = 'Ready to start';
   if (active.mode === 'running') {
     taskClockText = formatHms(Math.max(0, nowMs - active.startedAtMs));
-    statusText = 'Tracking now — edit category or notes anytime';
+    statusText = 'Tracking now — edit category, task, or notes anytime';
   } else if (active.mode === 'negative') {
     const negMs = Math.max(0, nowMs - active.stoppedAtMs);
     taskClockText = `-${formatHms(negMs)}`;
     statusText = 'Stopped — type what you are doing next';
   }
 
-  const focusNotesInput = () => {
+  const focusTaskInput = () => {
     window.requestAnimationFrame(() => {
       window.setTimeout(() => {
-        notesInputRef.current?.focus();
+        taskInputRef.current?.focus();
       }, 20);
     });
   };
@@ -102,14 +110,15 @@ export const TrackPage: React.FC<TrackPageProps> = ({
     if (active.mode === 'running') {
       onStop();
       setIdleCategory(active.category);
+      setIdleTask('');
       setIdleNotes('');
-      focusNotesInput();
+      focusTaskInput();
       return;
     }
 
-    const catToUse = currentCategory || categories[0] || 'General';
-    onStart(catToUse, currentNotes);
-    focusNotesInput();
+    const catToUse = currentCategory || categories[0] || 'School';
+    onStart(catToUse, currentTask, currentNotes);
+    focusTaskInput();
   };
 
   const handleCategoryChange = (value: string) => {
@@ -118,6 +127,14 @@ export const TrackPage: React.FC<TrackPageProps> = ({
       return;
     }
     onUpdateActiveFields({ category: value });
+  };
+
+  const handleTaskChange = (value: string) => {
+    if (active.mode === 'idle') {
+      setIdleTask(value);
+      return;
+    }
+    onUpdateActiveFields({ task: value });
   };
 
   const handleNotesChange = (value: string) => {
@@ -210,22 +227,18 @@ export const TrackPage: React.FC<TrackPageProps> = ({
           )}
         </button>
 
-        {!sheetUrl && (
-          <button
-            type="button"
-            className="tt-sheet-callout"
-            onClick={onOpenSheetModal}
-          >
-            <Table2 size={15} />
-            <span>Connect a Google Sheet to load your categories</span>
-          </button>
+        {!sheetsAuth.connected && (
+          <a className="tt-connect-banner" href="/api/schoolwork/oauth?action=start">
+            <Link2 size={15} />
+            <span>Connect Google Sheets to auto-save daily tabs &amp; pull categories</span>
+          </a>
         )}
 
         {categoriesError && (
           <div className="tt-error-banner" role="alert">
             <span>{categoriesError}</span>
             <button type="button" className="tt-link-btn" onClick={onOpenSheetModal}>
-              Fix URL
+              Sheets
             </button>
           </div>
         )}
@@ -235,18 +248,16 @@ export const TrackPage: React.FC<TrackPageProps> = ({
             <label className="tt-label" htmlFor="tt-category-select">
               Category
             </label>
-            {sheetUrl && (
-              <button
-                type="button"
-                className="tt-icon-inline-btn"
-                onClick={onRefreshCategories}
-                disabled={categoriesLoading}
-                title="Refresh categories from Google Sheet"
-              >
-                <RefreshCw size={13} className={categoriesLoading ? 'tt-spin' : ''} />
-                <span>{categoriesLoading ? 'Syncing…' : 'Sync Sheet'}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              className="tt-icon-inline-btn"
+              onClick={onRefreshCategories}
+              disabled={categoriesLoading}
+              title="Pull latest categories from Intution Categories"
+            >
+              <RefreshCw size={13} className={categoriesLoading ? 'tt-spin' : ''} />
+              <span>{categoriesLoading ? 'Syncing…' : 'Sync Sheet'}</span>
+            </button>
           </div>
 
           <select
@@ -264,21 +275,35 @@ export const TrackPage: React.FC<TrackPageProps> = ({
         </div>
 
         <div className="tt-field-group">
-          <label className="tt-label" htmlFor="tt-task-notes">
+          <label className="tt-label" htmlFor="tt-exact-task">
             {active.mode === 'negative'
-              ? 'What are you doing next? (exact task / notes)'
-              : 'Exact task / notes'}
+              ? 'Exact task next (what are you starting?)'
+              : 'Exact task'}
           </label>
-          <textarea
-            ref={notesInputRef}
-            id="tt-task-notes"
-            className={`tt-textarea ${active.mode === 'negative' ? 'is-negative-prompt' : ''}`.trim()}
-            rows={3}
+          <input
+            ref={taskInputRef}
+            id="tt-exact-task"
+            type="text"
+            className={`tt-input ${active.mode === 'negative' ? 'is-negative-prompt' : ''}`.trim()}
             placeholder={
               active.mode === 'negative'
-                ? 'Type what you are starting right now, then tap Start Next Task…'
-                : 'Type what you are doing in this category…'
+                ? 'Type exact task you are switching to…'
+                : 'What exact task are you doing?'
             }
+            value={currentTask}
+            onChange={(e) => handleTaskChange(e.target.value)}
+          />
+        </div>
+
+        <div className="tt-field-group">
+          <label className="tt-label" htmlFor="tt-task-notes">
+            Notes
+          </label>
+          <textarea
+            id="tt-task-notes"
+            className={`tt-textarea ${active.mode === 'negative' ? 'is-negative-prompt' : ''}`.trim()}
+            rows={2}
+            placeholder="Optional details or context…"
             value={currentNotes}
             onChange={(e) => handleNotesChange(e.target.value)}
           />

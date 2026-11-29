@@ -1,14 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ActiveSession, TimeEntry, TrackerState } from '../types/tracker.js';
-import { getLocalDateIso } from '../utils/time.js';
+import {
+  DEFAULT_CATEGORIES_SHEET_URL,
+  DEFAULT_DATA_SHEET_URL,
+  INITIAL_CATEGORIES,
+  type ActiveSession,
+  type SheetsAuthStatus,
+  type TimeEntry,
+  type TrackerState,
+} from '../types/tracker.js';
+import { formatShortTime, getLocalDateIso } from '../utils/time.js';
 
 const STORAGE_KEY = 'timetrack_state_v1';
-const STARTER_CATEGORIES = ['Deep Work', 'School', 'Admin', 'Health', 'Break'];
+
+export type SheetSyncStatus = 'idle' | 'syncing' | 'synced' | 'error' | 'needs-auth';
 
 function createDefaultState(): TrackerState {
   return {
-    sheetUrl: '',
-    categories: STARTER_CATEGORIES,
+    sheetUrl: DEFAULT_CATEGORIES_SHEET_URL,
+    dataSheetUrl: DEFAULT_DATA_SHEET_URL,
+    categories: INITIAL_CATEGORIES,
     lastCategoriesSyncMs: null,
     entries: [],
     active: { mode: 'idle' },
@@ -16,27 +26,77 @@ function createDefaultState(): TrackerState {
   };
 }
 
+function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): TrackerState {
+  const def = createDefaultState();
+  if (!raw || typeof raw !== 'object') return def;
+
+  const categories =
+    Array.isArray(raw.categories) && raw.categories.length > 0
+      ? raw.categories.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+      : INITIAL_CATEGORIES;
+
+  const entries: TimeEntry[] = Array.isArray(raw.entries)
+    ? raw.entries.map((e) => ({
+        id: String(e.id || ''),
+        date: String(e.date || getLocalDateIso(Number(e.startMs) || Date.now())),
+        startMs: Number(e.startMs) || 0,
+        endMs: Number(e.endMs) || 0,
+        category: String(e.category || categories[0] || 'School'),
+        task: typeof e.task === 'string' ? e.task : '',
+        notes: typeof e.notes === 'string' ? e.notes : '',
+        createdAtMs: Number(e.createdAtMs) || 0,
+        updatedAtMs: Number(e.updatedAtMs) || 0,
+      }))
+    : [];
+
+  let active: ActiveSession = { mode: 'idle' };
+  const rawActive = raw.active as Partial<ActiveSession> | undefined;
+  if (rawActive && typeof rawActive === 'object' && 'mode' in rawActive) {
+    if (rawActive.mode === 'running') {
+      const r = rawActive as Partial<Extract<ActiveSession, { mode: 'running' }>>;
+      active = {
+        mode: 'running',
+        startedAtMs: Number(r.startedAtMs) || Date.now(),
+        category: typeof r.category === 'string' ? r.category : categories[0] || 'School',
+        task: typeof r.task === 'string' ? r.task : '',
+        notes: typeof r.notes === 'string' ? r.notes : '',
+      };
+    } else if (rawActive.mode === 'negative') {
+      const n = rawActive as Partial<Extract<ActiveSession, { mode: 'negative' }>>;
+      active = {
+        mode: 'negative',
+        stoppedAtMs: Number(n.stoppedAtMs) || Date.now(),
+        draftCategory:
+          typeof n.draftCategory === 'string' ? n.draftCategory : categories[0] || 'School',
+        draftTask: typeof n.draftTask === 'string' ? n.draftTask : '',
+        draftNotes: typeof n.draftNotes === 'string' ? n.draftNotes : '',
+      };
+    }
+  }
+
+  return {
+    sheetUrl:
+      typeof raw.sheetUrl === 'string' && raw.sheetUrl.trim()
+        ? raw.sheetUrl.trim()
+        : DEFAULT_CATEGORIES_SHEET_URL,
+    dataSheetUrl:
+      typeof raw.dataSheetUrl === 'string' && raw.dataSheetUrl.trim()
+        ? raw.dataSheetUrl.trim()
+        : DEFAULT_DATA_SHEET_URL,
+    categories: categories.length > 0 ? categories : INITIAL_CATEGORIES,
+    lastCategoriesSyncMs:
+      typeof raw.lastCategoriesSyncMs === 'number' ? raw.lastCategoriesSyncMs : null,
+    entries,
+    active,
+    updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : 0,
+  };
+}
+
 function loadLocalState(): TrackerState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createDefaultState();
-    const parsed = JSON.parse(raw) as Partial<TrackerState>;
-    const categories =
-      Array.isArray(parsed.categories) && parsed.categories.length > 0
-        ? parsed.categories.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
-        : STARTER_CATEGORIES;
-    return {
-      sheetUrl: typeof parsed.sheetUrl === 'string' ? parsed.sheetUrl : '',
-      categories: categories.length > 0 ? categories : STARTER_CATEGORIES,
-      lastCategoriesSyncMs:
-        typeof parsed.lastCategoriesSyncMs === 'number' ? parsed.lastCategoriesSyncMs : null,
-      entries: Array.isArray(parsed.entries) ? parsed.entries : [],
-      active:
-        parsed.active && typeof parsed.active === 'object' && 'mode' in parsed.active
-          ? (parsed.active as ActiveSession)
-          : { mode: 'idle' },
-      updatedAtMs: typeof parsed.updatedAtMs === 'number' ? parsed.updatedAtMs : 0,
-    };
+    return migrateTrackerState(JSON.parse(raw) as Partial<TrackerState>);
   } catch {
     return createDefaultState();
   }
@@ -61,10 +121,11 @@ export function buildEntriesAcrossMidnight(params: {
   startMs: number;
   endMs: number;
   category: string;
+  task: string;
   notes: string;
   nowMs: number;
 }): TimeEntry[] {
-  const { startMs, endMs, category, notes, nowMs } = params;
+  const { startMs, endMs, category, task, notes, nowMs } = params;
   if (endMs <= startMs) return [];
 
   const result: TimeEntry[] = [];
@@ -89,6 +150,7 @@ export function buildEntriesAcrossMidnight(params: {
       startMs: cursor,
       endMs: segEnd,
       category,
+      task,
       notes,
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
@@ -101,14 +163,21 @@ export function buildEntriesAcrossMidnight(params: {
 
 export function startTimerTransition(
   prev: TrackerState,
-  input: { category?: string; notes?: string; nowMs?: number }
+  input: { category?: string; task?: string; notes?: string; nowMs?: number }
 ): TrackerState {
   const nowMs = input.nowMs ?? Date.now();
-  const fallbackCategory = prev.categories[0] || 'General';
-  const chosenCategory =
-    (input.category?.trim() ||
-      (prev.active.mode === 'negative' ? prev.active.draftCategory : '') ||
-      fallbackCategory).trim();
+  const fallbackCategory = prev.categories[0] || 'School';
+  const chosenCategory = (
+    input.category?.trim() ||
+    (prev.active.mode === 'negative' ? prev.active.draftCategory : '') ||
+    fallbackCategory
+  ).trim();
+  const chosenTask =
+    input.task !== undefined
+      ? input.task
+      : prev.active.mode === 'negative'
+      ? prev.active.draftTask
+      : '';
   const chosenNotes =
     input.notes !== undefined
       ? input.notes
@@ -116,10 +185,8 @@ export function startTimerTransition(
       ? prev.active.draftNotes
       : '';
 
-  // Key continuity guarantee: if starting from red negative typing mode,
-  // anchor startMs to the exact millisecond the previous task stopped -> zero gaps!
-  const startMs =
-    prev.active.mode === 'negative' ? prev.active.stoppedAtMs : nowMs;
+  // Anchor startMs to stoppedAtMs when coming from red negative transition mode -> zero gaps!
+  const startMs = prev.active.mode === 'negative' ? prev.active.stoppedAtMs : nowMs;
 
   return {
     ...prev,
@@ -127,6 +194,7 @@ export function startTimerTransition(
       mode: 'running',
       startedAtMs: startMs,
       category: chosenCategory,
+      task: chosenTask,
       notes: chosenNotes,
     },
     updatedAtMs: nowMs,
@@ -136,30 +204,35 @@ export function startTimerTransition(
 export function stopTimerTransition(
   prev: TrackerState,
   nowMs: number = Date.now()
-): TrackerState {
+): { nextState: TrackerState; addedEntries: TimeEntry[] } {
   if (prev.active.mode !== 'running') {
-    return prev;
+    return { nextState: prev, addedEntries: [] };
   }
 
   const endMs = Math.max(nowMs, prev.active.startedAtMs + 1000);
-  const newEntries = buildEntriesAcrossMidnight({
+  const addedEntries = buildEntriesAcrossMidnight({
     startMs: prev.active.startedAtMs,
     endMs,
     category: prev.active.category,
+    task: prev.active.task.trim(),
     notes: prev.active.notes.trim(),
     nowMs,
   });
 
   return {
-    ...prev,
-    entries: [...prev.entries, ...newEntries],
-    active: {
-      mode: 'negative',
-      stoppedAtMs: endMs,
-      draftCategory: prev.active.category,
-      draftNotes: '',
+    nextState: {
+      ...prev,
+      entries: [...prev.entries, ...addedEntries],
+      active: {
+        mode: 'negative',
+        stoppedAtMs: endMs,
+        draftCategory: prev.active.category,
+        draftTask: '',
+        draftNotes: '',
+      },
+      updatedAtMs: nowMs,
     },
-    updatedAtMs: nowMs,
+    addedEntries,
   };
 }
 
@@ -167,15 +240,23 @@ export function useTrackerStore() {
   const [state, setState] = useState<TrackerState>(() => loadLocalState());
   const [categoriesLoading, setCategoriesLoading] = useState(false);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
-  const [syncing, setSyncing] = useState(false);
+  const [sheetsAuth, setSheetsAuth] = useState<SheetsAuthStatus>({
+    connected: false,
+    email: null,
+    hasClientCreds: true,
+  });
+  const [sheetSyncStatus, setSheetSyncStatus] = useState<SheetSyncStatus>('idle');
+  const [sheetSyncError, setSheetSyncError] = useState<string | null>(null);
+  const [lastDataSyncMs, setLastDataSyncMs] = useState<number | null>(null);
 
   const stateRef = useRef(state);
   stateRef.current = state;
-
+  const authRef = useRef(sheetsAuth);
+  authRef.current = sheetsAuth;
+  const lastCatFetchMsRef = useRef(0);
   const pushTimerRef = useRef<number | null>(null);
 
   const pushToCloud = useCallback(async (snapshot: TrackerState) => {
-    setSyncing(true);
     try {
       const resp = await fetch('/api/timelog', {
         method: 'POST',
@@ -183,19 +264,18 @@ export function useTrackerStore() {
         body: JSON.stringify({ state: snapshot }),
       });
       if (!resp.ok) return;
-      const data = (await resp.json()) as { ok?: boolean; state?: TrackerState };
+      const data = (await resp.json()) as { ok?: boolean; state?: Partial<TrackerState> };
       if (
         data.ok &&
         data.state &&
         (data.state.updatedAtMs ?? 0) > stateRef.current.updatedAtMs
       ) {
-        saveLocalState(data.state);
-        setState(data.state);
+        const migrated = migrateTrackerState(data.state);
+        saveLocalState(migrated);
+        setState(migrated);
       }
     } catch {
-      // Offline / local dev without Vercel functions — localStorage still holds truth
-    } finally {
-      setSyncing(false);
+      // Offline / local dev fallback
     }
   }, []);
 
@@ -225,12 +305,20 @@ export function useTrackerStore() {
   );
 
   const refreshCategories = useCallback(
-    async (overrideUrl?: string): Promise<{ ok: boolean; error?: string; count?: number }> => {
-      const urlToLoad = (overrideUrl ?? stateRef.current.sheetUrl).trim();
+    async (
+      overrideUrl?: string,
+      opts?: { silentAuthError?: boolean }
+    ): Promise<{ ok: boolean; error?: string; count?: number; needsAuth?: boolean }> => {
+      const urlToLoad = (
+        overrideUrl ??
+        stateRef.current.sheetUrl ??
+        DEFAULT_CATEGORIES_SHEET_URL
+      ).trim();
       if (!urlToLoad) {
         return { ok: false, error: 'Paste a Google Sheet URL first.' };
       }
 
+      lastCatFetchMsRef.current = Date.now();
       setCategoriesLoading(true);
       setCategoriesError(null);
       try {
@@ -241,21 +329,27 @@ export function useTrackerStore() {
           ok?: boolean;
           categories?: string[];
           error?: string;
+          needsAuth?: boolean;
         };
 
-        if (!resp.ok || !data.ok || !Array.isArray(data.categories) || data.categories.length === 0) {
+        if (
+          !resp.ok ||
+          !data.ok ||
+          !Array.isArray(data.categories) ||
+          data.categories.length === 0
+        ) {
           const msg = data.error || 'Could not load categories from Google Sheet.';
-          setCategoriesError(msg);
-          return { ok: false, error: msg };
+          if (!(opts?.silentAuthError && data.needsAuth)) {
+            setCategoriesError(msg);
+          }
+          return { ok: false, error: msg, needsAuth: data.needsAuth };
         }
 
         const loaded = data.categories;
         const nowMs = Date.now();
         updateState((prev) => {
           let nextActive = prev.active;
-          if (prev.active.mode === 'running' && !loaded.includes(prev.active.category)) {
-            nextActive = { ...prev.active };
-          } else if (
+          if (
             prev.active.mode === 'negative' &&
             !loaded.includes(prev.active.draftCategory)
           ) {
@@ -273,8 +367,10 @@ export function useTrackerStore() {
 
         return { ok: true, count: loaded.length };
       } catch {
-        const msg = 'Could not reach the Google Sheet endpoint.';
-        setCategoriesError(msg);
+        const msg = 'Could not reach the Google Sheet categories endpoint.';
+        if (!opts?.silentAuthError) {
+          setCategoriesError(msg);
+        }
         return { ok: false, error: msg };
       } finally {
         setCategoriesLoading(false);
@@ -283,21 +379,112 @@ export function useTrackerStore() {
     [updateState]
   );
 
-  // Hydrate from Vercel Blob on mount, then auto-refresh Google Sheet categories if configured
+  const syncDateToDataSheet = useCallback(
+    async (
+      dateIso: string,
+      entriesOverride?: TimeEntry[],
+      dataSheetUrlOverride?: string
+    ): Promise<{ ok: boolean; error?: string; createdTab?: boolean; rowCount?: number }> => {
+      const allEntries = entriesOverride ?? stateRef.current.entries;
+      const dayEntries = allEntries
+        .filter((e) => e.date === dateIso)
+        .sort((a, b) => a.startMs - b.startMs);
+
+      const rows = dayEntries.map((e) => ({
+        startTime: formatShortTime(e.startMs),
+        endTime: formatShortTime(e.endMs),
+        category: e.category,
+        task: e.task || '',
+        notes: e.notes || '',
+      }));
+
+      setSheetSyncStatus('syncing');
+      setSheetSyncError(null);
+      try {
+        const resp = await fetch('/api/sheets-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            date: dateIso,
+            entries: rows,
+            dataSheetUrl: (
+              dataSheetUrlOverride ??
+              stateRef.current.dataSheetUrl ??
+              DEFAULT_DATA_SHEET_URL
+            ).trim(),
+          }),
+        });
+        const data = (await resp.json()) as {
+          ok?: boolean;
+          needsAuth?: boolean;
+          error?: string;
+          createdTab?: boolean;
+          rowCount?: number;
+        };
+
+        if (!resp.ok || !data.ok) {
+          if (data.needsAuth) {
+            setSheetSyncStatus('needs-auth');
+            setSheetsAuth((prev) => ({ ...prev, connected: false }));
+          } else {
+            setSheetSyncStatus('error');
+          }
+          const msg = data.error || 'Google Sheet sync failed.';
+          setSheetSyncError(msg);
+          return { ok: false, error: msg };
+        }
+
+        setSheetSyncStatus('synced');
+        setLastDataSyncMs(Date.now());
+        return {
+          ok: true,
+          createdTab: data.createdTab,
+          rowCount: data.rowCount,
+        };
+      } catch {
+        const msg = 'Could not reach /api/sheets-sync.';
+        setSheetSyncStatus('error');
+        setSheetSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    },
+    []
+  );
+
+  // Boot: check URL OAuth flags, load remote timelog, check Google Sheets auth status,
+  // pull latest categories consistently, and sync today if just connected.
   useEffect(() => {
     let cancelled = false;
+
     const boot = async () => {
+      let justConnected = false;
+      if (typeof window !== 'undefined') {
+        const url = new URL(window.location.href);
+        if (url.searchParams.get('sheetsConnected') === '1') {
+          justConnected = true;
+          url.searchParams.delete('sheetsConnected');
+          window.history.replaceState({}, '', url.pathname + url.search);
+        }
+        const errParam = url.searchParams.get('sheetsError');
+        if (errParam) {
+          setSheetSyncStatus('error');
+          setSheetSyncError(`Google sign-in failed: ${errParam}`);
+          url.searchParams.delete('sheetsError');
+          window.history.replaceState({}, '', url.pathname + url.search);
+        }
+      }
+
+      // 1. Hydrate cloud timelog
       try {
         const resp = await fetch('/api/timelog');
         if (resp.ok) {
-          const data = (await resp.json()) as { ok?: boolean; state?: TrackerState | null };
+          const data = (await resp.json()) as { ok?: boolean; state?: Partial<TrackerState> | null };
           if (!cancelled && data.ok && data.state) {
-            if ((data.state.updatedAtMs ?? 0) > stateRef.current.updatedAtMs) {
-              saveLocalState(data.state);
-              setState(data.state);
-            } else if (
-              stateRef.current.updatedAtMs > (data.state.updatedAtMs ?? 0)
-            ) {
+            const migratedRemote = migrateTrackerState(data.state);
+            if (migratedRemote.updatedAtMs > stateRef.current.updatedAtMs) {
+              saveLocalState(migratedRemote);
+              setState(migratedRemote);
+            } else if (stateRef.current.updatedAtMs > migratedRemote.updatedAtMs) {
               void pushToCloud(stateRef.current);
             }
           }
@@ -306,8 +493,46 @@ export function useTrackerStore() {
         /* local only */
       }
 
-      if (!cancelled && stateRef.current.sheetUrl.trim()) {
-        await refreshCategories(stateRef.current.sheetUrl);
+      if (cancelled) return;
+
+      // 2. Check Google Sheets OAuth status
+      let isConnected = false;
+      try {
+        const authResp = await fetch('/api/sheets-sync');
+        if (authResp.ok) {
+          const authData = (await authResp.json()) as {
+            ok?: boolean;
+            connected?: boolean;
+            email?: string | null;
+            hasClientCreds?: boolean;
+          };
+          if (!cancelled && authData.ok) {
+            isConnected = Boolean(authData.connected);
+            setSheetsAuth({
+              connected: isConnected,
+              email: authData.email ?? null,
+              hasClientCreds: authData.hasClientCreds ?? true,
+            });
+            if (!isConnected) {
+              setSheetSyncStatus('needs-auth');
+            }
+          }
+        }
+      } catch {
+        /* offline */
+      }
+
+      if (cancelled) return;
+
+      // 3. Consistently pull categories from Intution Categories
+      await refreshCategories(stateRef.current.sheetUrl, {
+        silentAuthError: !isConnected,
+      });
+
+      // 4. If user just completed OAuth or already has entries today while connected, ensure today's tab is synced
+      const today = getLocalDateIso();
+      if (!cancelled && isConnected && (justConnected || stateRef.current.entries.some((e) => e.date === today))) {
+        await syncDateToDataSheet(today, stateRef.current.entries);
       }
     };
 
@@ -318,21 +543,53 @@ export function useTrackerStore() {
         window.clearTimeout(pushTimerRef.current);
       }
     };
-  }, [pushToCloud, refreshCategories]);
+  }, [pushToCloud, refreshCategories, syncDateToDataSheet]);
+
+  // Re-pull categories automatically when returning to the app (throttled to every 60s)
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!authRef.current.connected) return;
+      if (Date.now() - lastCatFetchMsRef.current < 60_000) return;
+      void refreshCategories(stateRef.current.sheetUrl, { silentAuthError: true });
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [refreshCategories]);
 
   const startTimer = useCallback(
-    (category: string, notes: string) => {
-      updateState((prev) => startTimerTransition(prev, { category, notes }), true);
+    (category: string, task: string, notes: string) => {
+      updateState(
+        (prev) => startTimerTransition(prev, { category, task, notes }),
+        true
+      );
     },
     [updateState]
   );
 
   const stopTimer = useCallback(() => {
-    updateState((prev) => stopTimerTransition(prev, Date.now()), true);
-  }, [updateState]);
+    const nowMs = Date.now();
+    const { nextState, addedEntries } = stopTimerTransition(stateRef.current, nowMs);
+    if (nextState === stateRef.current) return;
+
+    saveLocalState(nextState);
+    setState(nextState);
+    if (pushTimerRef.current !== null) {
+      window.clearTimeout(pushTimerRef.current);
+      pushTimerRef.current = null;
+    }
+    void pushToCloud(nextState);
+
+    if (authRef.current.connected && addedEntries.length > 0) {
+      const affectedDates = Array.from(new Set(addedEntries.map((e) => e.date)));
+      for (const d of affectedDates) {
+        void syncDateToDataSheet(d, nextState.entries, nextState.dataSheetUrl);
+      }
+    }
+  }, [pushToCloud, syncDateToDataSheet]);
 
   const updateActiveFields = useCallback(
-    (patch: { category?: string; notes?: string }) => {
+    (patch: { category?: string; task?: string; notes?: string }) => {
       const nowMs = Date.now();
       updateState((prev) => {
         if (prev.active.mode === 'running') {
@@ -341,6 +598,7 @@ export function useTrackerStore() {
             active: {
               ...prev.active,
               category: patch.category ?? prev.active.category,
+              task: patch.task ?? prev.active.task,
               notes: patch.notes ?? prev.active.notes,
             },
             updatedAtMs: nowMs,
@@ -352,6 +610,7 @@ export function useTrackerStore() {
             active: {
               ...prev.active,
               draftCategory: patch.category ?? prev.active.draftCategory,
+              draftTask: patch.task ?? prev.active.draftTask,
               draftNotes: patch.notes ?? prev.active.draftNotes,
             },
             updatedAtMs: nowMs,
@@ -375,36 +634,71 @@ export function useTrackerStore() {
   }, [updateState]);
 
   const updateEntry = useCallback(
-    (entryId: string, patch: { category?: string; notes?: string }) => {
+    (entryId: string, patch: { category?: string; task?: string; notes?: string }) => {
       const nowMs = Date.now();
-      updateState(
-        (prev) => ({
-          ...prev,
-          entries: prev.entries.map((entry) =>
-            entry.id === entryId
-              ? {
-                  ...entry,
-                  category: patch.category !== undefined ? patch.category : entry.category,
-                  notes: patch.notes !== undefined ? patch.notes : entry.notes,
-                  updatedAtMs: nowMs,
-                }
-              : entry
-          ),
-          updatedAtMs: nowMs,
-        }),
-        true
+      const target = stateRef.current.entries.find((e) => e.id === entryId);
+      const nextEntries = stateRef.current.entries.map((entry) =>
+        entry.id === entryId
+          ? {
+              ...entry,
+              category: patch.category !== undefined ? patch.category : entry.category,
+              task: patch.task !== undefined ? patch.task : entry.task,
+              notes: patch.notes !== undefined ? patch.notes : entry.notes,
+              updatedAtMs: nowMs,
+            }
+          : entry
       );
+      const nextState: TrackerState = {
+        ...stateRef.current,
+        entries: nextEntries,
+        updatedAtMs: nowMs,
+      };
+      saveLocalState(nextState);
+      setState(nextState);
+      void pushToCloud(nextState);
+
+      if (authRef.current.connected && target) {
+        void syncDateToDataSheet(target.date, nextEntries, nextState.dataSheetUrl);
+      }
     },
-    [updateState]
+    [pushToCloud, syncDateToDataSheet]
   );
 
   const deleteEntry = useCallback(
     (entryId: string) => {
       const nowMs = Date.now();
+      const target = stateRef.current.entries.find((e) => e.id === entryId);
+      const nextEntries = stateRef.current.entries.filter((entry) => entry.id !== entryId);
+      const nextState: TrackerState = {
+        ...stateRef.current,
+        entries: nextEntries,
+        updatedAtMs: nowMs,
+      };
+      saveLocalState(nextState);
+      setState(nextState);
+      void pushToCloud(nextState);
+
+      if (authRef.current.connected && target) {
+        void syncDateToDataSheet(target.date, nextEntries, nextState.dataSheetUrl);
+      }
+    },
+    [pushToCloud, syncDateToDataSheet]
+  );
+
+  const updateSheetUrls = useCallback(
+    (urls: { sheetUrl?: string; dataSheetUrl?: string }) => {
+      const nowMs = Date.now();
       updateState(
         (prev) => ({
           ...prev,
-          entries: prev.entries.filter((entry) => entry.id !== entryId),
+          sheetUrl:
+            urls.sheetUrl !== undefined
+              ? urls.sheetUrl.trim() || DEFAULT_CATEGORIES_SHEET_URL
+              : prev.sheetUrl,
+          dataSheetUrl:
+            urls.dataSheetUrl !== undefined
+              ? urls.dataSheetUrl.trim() || DEFAULT_DATA_SHEET_URL
+              : prev.dataSheetUrl,
           updatedAtMs: nowMs,
         }),
         true
@@ -417,7 +711,10 @@ export function useTrackerStore() {
     state,
     categoriesLoading,
     categoriesError,
-    syncing,
+    sheetsAuth,
+    sheetSyncStatus,
+    sheetSyncError,
+    lastDataSyncMs,
     startTimer,
     stopTimer,
     updateActiveFields,
@@ -425,5 +722,7 @@ export function useTrackerStore() {
     updateEntry,
     deleteEntry,
     refreshCategories,
+    syncDateToDataSheet,
+    updateSheetUrls,
   };
 }

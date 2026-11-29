@@ -123,10 +123,17 @@ body,
   cursor: pointer;
 }
 
-.tt-wake-pill.is-on {
+.tt-wake-pill.is-on,
+.tt-sheet-btn.is-connected {
   color: var(--green);
   background: var(--green-soft);
   border-color: #bbf7d0;
+}
+
+.tt-sheet-btn.is-pending {
+  color: var(--amber);
+  background: var(--amber-soft);
+  border-color: #fde68a;
 }
 
 .tt-main {
@@ -299,7 +306,7 @@ body,
   color: #ffffff;
 }
 
-.tt-sheet-callout {
+.tt-connect-banner {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -307,13 +314,12 @@ body,
   width: 100%;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px dashed var(--border-strong);
-  background: var(--surface-subtle);
-  color: var(--ink-muted);
-  font-family: inherit;
+  border: 1px solid #fde68a;
+  background: var(--amber-soft);
+  color: var(--amber);
   font-size: 13px;
   font-weight: 600;
-  cursor: pointer;
+  text-decoration: none;
 }
 
 .tt-error-banner {
@@ -365,6 +371,7 @@ body,
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -383,10 +390,11 @@ body,
 
 .tt-textarea {
   resize: vertical;
-  min-height: 82px;
+  min-height: 68px;
   line-height: 1.45;
 }
 
+.tt-input.is-negative-prompt,
 .tt-textarea.is-negative-prompt {
   border-color: var(--red-border);
 }
@@ -398,6 +406,7 @@ body,
   outline-offset: -1px;
 }
 
+.tt-input.is-negative-prompt:focus,
 .tt-textarea.is-negative-prompt:focus {
   outline-color: var(--red);
 }
@@ -456,14 +465,37 @@ body,
   color: var(--ink-muted);
 }
 
-.tt-gap-badge {
+.tt-summary-right {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tt-gap-badge,
+.tt-sync-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
+  padding: 4px 8px;
   border-radius: 999px;
+  font-family: inherit;
   font-size: 12px;
   font-weight: 600;
+  text-decoration: none;
+}
+
+.tt-sync-pill {
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.tt-sync-pill.is-warn {
+  background: var(--amber-soft);
+  border-color: #fde68a;
+  color: var(--amber);
 }
 
 .tt-gap-badge.is-clean {
@@ -510,7 +542,7 @@ body,
   padding: 13px 15px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   text-align: left;
   font-family: inherit;
   cursor: pointer;
@@ -554,6 +586,14 @@ body,
   gap: 8px;
 }
 
+.tt-entry-cat-task {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
 .tt-category-chip {
   display: inline-flex;
   align-items: center;
@@ -572,21 +612,29 @@ body,
   color: var(--accent);
 }
 
+.tt-task-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-word;
+}
+
 .tt-live-tag {
   font-size: 12px;
   font-weight: 600;
   color: var(--accent);
+  flex-shrink: 0;
 }
 
 .tt-chevron {
   color: var(--ink-faint);
   display: inline-flex;
+  flex-shrink: 0;
 }
 
 .tt-entry-body {
-  padding: 0 15px 13px;
+  padding: 10px 15px 13px;
   border-top: 1px solid var(--border);
-  padding-top: 10px;
 }
 
 .tt-notes-row {
@@ -600,7 +648,7 @@ body,
   margin: 0;
   font-size: 14px;
   line-height: 1.45;
-  color: var(--ink);
+  color: var(--ink-muted);
   white-space: pre-wrap;
   word-break: break-word;
   flex: 1;
@@ -723,7 +771,9 @@ body,
 
 .tt-modal {
   width: 100%;
-  max-width: 440px;
+  max-width: 460px;
+  max-height: 90dvh;
+  overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -747,14 +797,41 @@ body,
 .tt-modal-body {
   display: flex;
   flex-direction: column;
+  gap: 12px;
+}
+
+.tt-auth-card {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #fde68a;
+  background: var(--amber-soft);
+}
+
+.tt-auth-card.is-connected {
+  border-color: #bbf7d0;
+  background: var(--green-soft);
+}
+
+.tt-auth-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
 }
 
-.tt-modal-help {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.45;
+.tt-auth-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.tt-auth-sub {
+  font-size: 12px;
   color: var(--ink-muted);
+  margin-top: 2px;
 }
 
 .tt-modal-preview {
@@ -770,6 +847,11 @@ body,
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.tt-meta-note {
+  font-size: 12px;
+  color: var(--ink-muted);
 }
 
 .tt-modal-footer {

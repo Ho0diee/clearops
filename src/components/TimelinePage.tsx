@@ -7,9 +7,11 @@ import {
   ChevronRight,
   ChevronUp,
   Pencil,
+  RefreshCw,
   Trash2,
 } from 'lucide-react';
-import type { ActiveSession, TimeEntry } from '../types/tracker';
+import type { ActiveSession, SheetsAuthStatus, TimeEntry } from '../types/tracker';
+import type { SheetSyncStatus } from '../hooks/useTrackerStore';
 import {
   addDaysIso,
   computeDayGaps,
@@ -24,23 +26,32 @@ interface TimelinePageProps {
   entries: TimeEntry[];
   active: ActiveSession;
   categories: string[];
-  onUpdateEntry: (id: string, patch: { category?: string; notes?: string }) => void;
+  sheetsAuth: SheetsAuthStatus;
+  sheetSyncStatus: SheetSyncStatus;
+  sheetSyncError: string | null;
+  onUpdateEntry: (id: string, patch: { category?: string; task?: string; notes?: string }) => void;
   onDeleteEntry: (id: string) => void;
+  onSyncDay: (dateIso: string) => Promise<unknown>;
 }
 
 export const TimelinePage: React.FC<TimelinePageProps> = ({
   entries,
   active,
   categories,
+  sheetsAuth,
+  sheetSyncStatus,
+  sheetSyncError,
   onUpdateEntry,
   onDeleteEntry,
+  onSyncDay,
 }) => {
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateIso());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  // Notes start EXPANDED by default; track only entries the user explicitly collapsed
+  // Notes start EXPANDED by default
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editCategory, setEditCategory] = useState<string>('');
+  const [editTask, setEditTask] = useState<string>('');
   const [editNotes, setEditNotes] = useState<string>('');
 
   const todayIso = getLocalDateIso(nowMs);
@@ -87,6 +98,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
   const beginEdit = (entry: TimeEntry) => {
     setEditingId(entry.id);
     setEditCategory(entry.category);
+    setEditTask(entry.task);
     setEditNotes(entry.notes);
     setCollapsedIds((prev) => ({ ...prev, [entry.id]: false }));
   };
@@ -94,6 +106,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
   const saveEdit = (entryId: string) => {
     onUpdateEntry(entryId, {
       category: editCategory,
+      task: editTask.trim(),
       notes: editNotes.trim(),
     });
     setEditingId(null);
@@ -138,24 +151,59 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
             {totalItemsCount} {totalItemsCount === 1 ? 'block' : 'blocks'} ·{' '}
             {formatDurationBrief(totalTrackedMs)} tracked
           </span>
-          {dayEntries.length > 0 && (
-            <span className={`tt-gap-badge ${gapCount === 0 ? 'is-clean' : 'is-warn'}`}>
-              {gapCount === 0 ? (
-                <>
-                  <Check size={13} />
-                  <span>No empty spots</span>
-                </>
-              ) : (
-                <>
-                  <AlertTriangle size={13} />
-                  <span>
-                    {gapCount} {gapCount === 1 ? 'gap' : 'gaps'} ({formatDurationBrief(totalGapMs)})
-                  </span>
-                </>
-              )}
-            </span>
-          )}
+
+          <div className="tt-summary-right">
+            {dayEntries.length > 0 && (
+              <span className={`tt-gap-badge ${gapCount === 0 ? 'is-clean' : 'is-warn'}`}>
+                {gapCount === 0 ? (
+                  <>
+                    <Check size={13} />
+                    <span>No empty spots</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle size={13} />
+                    <span>
+                      {gapCount} {gapCount === 1 ? 'gap' : 'gaps'} ({formatDurationBrief(totalGapMs)})
+                    </span>
+                  </>
+                )}
+              </span>
+            )}
+
+            {sheetsAuth.connected ? (
+              <button
+                type="button"
+                className="tt-sync-pill"
+                disabled={sheetSyncStatus === 'syncing'}
+                onClick={() => void onSyncDay(selectedDate)}
+                title={`Sync ${selectedDate} tab to Intution Data`}
+              >
+                <RefreshCw
+                  size={12}
+                  className={sheetSyncStatus === 'syncing' ? 'tt-spin' : ''}
+                />
+                <span>
+                  {sheetSyncStatus === 'syncing'
+                    ? 'Syncing…'
+                    : sheetSyncStatus === 'synced'
+                    ? 'Synced'
+                    : 'Sync Sheet'}
+                </span>
+              </button>
+            ) : (
+              <a className="tt-sync-pill is-warn" href="/api/schoolwork/oauth?action=start">
+                Connect Sheet
+              </a>
+            )}
+          </div>
         </div>
+
+        {sheetSyncError && sheetSyncStatus === 'error' && (
+          <div className="tt-error-banner" role="alert">
+            <span>{sheetSyncError}</span>
+          </div>
+        )}
       </section>
 
       <div className="tt-timeline-list">
@@ -192,7 +240,10 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
                       <span className="tt-entry-dur">{formatDurationBrief(durMs)}</span>
                     </div>
                     <div className="tt-entry-category-row">
-                      <span className="tt-category-chip">{entry.category}</span>
+                      <div className="tt-entry-cat-task">
+                        <span className="tt-category-chip">{entry.category}</span>
+                        {entry.task && <span className="tt-task-title">{entry.task}</span>}
+                      </div>
                       <span className="tt-chevron" aria-hidden="true">
                         {isCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
                       </span>
@@ -215,12 +266,19 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
                             </option>
                           ))}
                         </select>
+                        <input
+                          type="text"
+                          className="tt-input tt-select-sm"
+                          value={editTask}
+                          onChange={(e) => setEditTask(e.target.value)}
+                          placeholder="Exact task…"
+                        />
                         <textarea
                           className="tt-textarea tt-textarea-sm"
                           rows={2}
                           value={editNotes}
                           onChange={(e) => setEditNotes(e.target.value)}
-                          placeholder="Exact task / notes…"
+                          placeholder="Notes…"
                         />
                         <div className="tt-edit-actions">
                           <button
@@ -300,7 +358,10 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
                   </span>
                 </div>
                 <div className="tt-entry-category-row">
-                  <span className="tt-category-chip is-live">{active.category}</span>
+                  <div className="tt-entry-cat-task">
+                    <span className="tt-category-chip is-live">{active.category}</span>
+                    {active.task && <span className="tt-task-title">{active.task}</span>}
+                  </div>
                   <span className="tt-live-tag">In progress</span>
                 </div>
               </div>

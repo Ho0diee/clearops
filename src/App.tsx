@@ -18,6 +18,10 @@ export const App: React.FC = () => {
     state,
     categoriesLoading,
     categoriesError,
+    sheetsAuth,
+    sheetSyncStatus,
+    sheetSyncError,
+    lastDataSyncMs,
     startTimer,
     stopTimer,
     updateActiveFields,
@@ -25,6 +29,8 @@ export const App: React.FC = () => {
     updateEntry,
     deleteEntry,
     refreshCategories,
+    syncDateToDataSheet,
+    updateSheetUrls,
   } = useTrackerStore();
 
   const todayCount = useMemo(() => {
@@ -77,12 +83,12 @@ export const App: React.FC = () => {
 
           <button
             type="button"
-            className="tt-sheet-btn"
+            className={`tt-sheet-btn ${sheetsAuth.connected ? 'is-connected' : 'is-pending'}`}
             onClick={() => setSheetModalOpen(true)}
-            title="Connect or refresh Google Sheet categories"
+            title="Google Sheets sync status & links"
           >
             <Table2 size={14} />
-            <span>Sheet</span>
+            <span>{sheetsAuth.connected ? 'Sheets ✓' : 'Sheets'}</span>
           </button>
         </div>
       </header>
@@ -92,7 +98,7 @@ export const App: React.FC = () => {
           <TrackPage
             active={state.active}
             categories={state.categories}
-            sheetUrl={state.sheetUrl}
+            sheetsAuth={sheetsAuth}
             categoriesLoading={categoriesLoading}
             categoriesError={categoriesError}
             onStart={startTimer}
@@ -107,21 +113,33 @@ export const App: React.FC = () => {
             entries={state.entries}
             active={state.active}
             categories={state.categories}
+            sheetsAuth={sheetsAuth}
+            sheetSyncStatus={sheetSyncStatus}
+            sheetSyncError={sheetSyncError}
             onUpdateEntry={updateEntry}
             onDeleteEntry={deleteEntry}
+            onSyncDay={(dateIso) => syncDateToDataSheet(dateIso)}
           />
         )}
       </main>
 
       <SheetModal
         open={sheetModalOpen}
-        initialUrl={state.sheetUrl}
+        categoriesSheetUrl={state.sheetUrl}
+        dataSheetUrl={state.dataSheetUrl}
         categories={state.categories}
+        sheetsAuth={sheetsAuth}
         loading={categoriesLoading}
+        syncingData={sheetSyncStatus === 'syncing'}
         error={categoriesError}
-        lastSyncMs={state.lastCategoriesSyncMs}
+        lastCategoriesSyncMs={state.lastCategoriesSyncMs}
+        lastDataSyncMs={lastDataSyncMs}
         onClose={() => setSheetModalOpen(false)}
-        onSaveAndSync={(url) => refreshCategories(url)}
+        onSaveUrls={updateSheetUrls}
+        onRefreshCategories={(url) => refreshCategories(url)}
+        onSyncTodayToSheet={(dateIso, overrideDataUrl) =>
+          syncDateToDataSheet(dateIso, undefined, overrideDataUrl)
+        }
       />
     </div>
   );

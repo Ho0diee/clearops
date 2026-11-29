@@ -1,4 +1,12 @@
-const HEADER_WORDS = new Set(['category', 'categories', 'name', 'task category', 'task categories']);
+import { DEFAULT_CATEGORIES_SHEET_URL } from '../src/types/tracker.js';
+import {
+  cleanCategoryValues,
+  extractGidFromUrl,
+  extractSpreadsheetId,
+  fetchCategoriesViaSheetsApi,
+  getGoogleAccessToken,
+  loadGoogleAuthState,
+} from './_lib/googleSheets.js';
 
 function corsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get('origin') || '*';
@@ -30,7 +38,6 @@ export function resolveGoogleSheetCsvUrl(rawInput: string): string | null {
     return trimmed;
   }
 
-  // Already a published CSV export URL
   if (parsed.searchParams.get('output') === 'csv' || parsed.searchParams.get('format') === 'csv') {
     return trimmed;
   }
@@ -41,13 +48,7 @@ export function resolveGoogleSheetCsvUrl(rawInput: string): string | null {
   }
 
   const sheetId = match[1];
-  let gid = parsed.searchParams.get('gid') || '0';
-  if (!parsed.searchParams.has('gid') && parsed.hash) {
-    const gidMatch = parsed.hash.match(/gid=(\d+)/);
-    if (gidMatch) {
-      gid = gidMatch[1];
-    }
-  }
+  const gid = extractGidFromUrl(trimmed) || '0';
 
   return `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&gid=${encodeURIComponent(gid)}`;
 }
@@ -106,24 +107,8 @@ export function parseCsvRows(csvText: string): string[][] {
 
 export function extractCategoriesFromCsv(csvText: string): string[] {
   const rows = parseCsvRows(csvText);
-  const categories: string[] = [];
-  const seen = new Set<string>();
-
-  for (let i = 0; i < rows.length; i++) {
-    const firstNonEmpty = rows[i].map((c) => c.trim()).find((c) => c.length > 0);
-    if (!firstNonEmpty) continue;
-
-    if (categories.length === 0 && HEADER_WORDS.has(firstNonEmpty.toLowerCase())) {
-      continue;
-    }
-
-    const dedupKey = firstNonEmpty.toLowerCase();
-    if (seen.has(dedupKey)) continue;
-    seen.add(dedupKey);
-    categories.push(firstNonEmpty);
-  }
-
-  return categories;
+  const columnA = rows.map((r) => r.map((c) => c.trim()).find((c) => c.length > 0) || '');
+  return cleanCategoryValues(columnA);
 }
 
 export async function OPTIONS(request: Request): Promise<Response> {
@@ -134,9 +119,32 @@ export async function GET(request: Request): Promise<Response> {
   const headers = corsHeaders(request);
   try {
     const reqUrl = new URL(request.url);
-    const sheetUrl = reqUrl.searchParams.get('sheetUrl') || '';
-    const csvUrl = resolveGoogleSheetCsvUrl(sheetUrl);
+    const sheetUrl = (reqUrl.searchParams.get('sheetUrl') || DEFAULT_CATEGORIES_SHEET_URL).trim();
+    const spreadsheetId = extractSpreadsheetId(sheetUrl);
 
+    // 1. Prefer authenticated Google Sheets API if OAuth is connected (works on private sheets)
+    try {
+      const auth = await loadGoogleAuthState();
+      if (auth.refreshToken && spreadsheetId) {
+        const accessToken = await getGoogleAccessToken(auth);
+        const categories = await fetchCategoriesViaSheetsApi({
+          spreadsheetId,
+          accessToken,
+          gid: extractGidFromUrl(sheetUrl),
+        });
+        if (categories.length > 0) {
+          return Response.json(
+            { ok: true, categories, source: 'sheets-api' },
+            { status: 200, headers }
+          );
+        }
+      }
+    } catch {
+      // Fall through to CSV check or return auth error below
+    }
+
+    // 2. Fallback to public CSV export URL
+    const csvUrl = resolveGoogleSheetCsvUrl(sheetUrl);
     if (!csvUrl) {
       return Response.json(
         { ok: false, error: 'Please enter a valid Google Sheet URL.' },
@@ -153,7 +161,9 @@ export async function GET(request: Request): Promise<Response> {
       return Response.json(
         {
           ok: false,
-          error: `Could not read Google Sheet (HTTP ${upstream.status}). Make sure it is shared as "Anyone with the link can view".`,
+          needsAuth: true,
+          error:
+            'Connect Google Sheets once to pull categories from your private Intution Categories sheet.',
         },
         { status: 400, headers }
       );
@@ -170,8 +180,9 @@ export async function GET(request: Request): Promise<Response> {
       return Response.json(
         {
           ok: false,
+          needsAuth: true,
           error:
-            "Make sure your Google Sheet is shared as 'Anyone with the link can view' (or published as CSV).",
+            'Connect Google Sheets once to pull categories from your private Intution Categories sheet.',
         },
         { status: 400, headers }
       );
@@ -182,14 +193,14 @@ export async function GET(request: Request): Promise<Response> {
       return Response.json(
         {
           ok: false,
-          error: 'No categories found in the first column of that Google Sheet.',
+          error: 'No categories found in column A of that Google Sheet.',
         },
         { status: 400, headers }
       );
     }
 
     return Response.json(
-      { ok: true, categories, csvUrl },
+      { ok: true, categories, csvUrl, source: 'csv' },
       { status: 200, headers }
     );
   } catch (err) {
