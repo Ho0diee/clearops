@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { List, Timer } from 'lucide-react';
 import { useTrackerStore } from './hooks/useTrackerStore';
 import { useWakeLock } from './hooks/useWakeLock';
@@ -11,6 +11,44 @@ type PageTab = 'track' | 'timeline';
 export const App: React.FC = () => {
   const [page, setPage] = useState<PageTab>('track');
   const wakeLock = useWakeLock();
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+    let timerA: number | null = null;
+    let timerB: number | null = null;
+
+    const syncKeyboardState = () => {
+      const kbOpen = vv ? vv.height < window.innerHeight - 110 : false;
+      root.classList.toggle('is-kb-open', kbOpen);
+    };
+
+    const handleFocusChange = () => {
+      syncKeyboardState();
+      if (timerA !== null) window.clearTimeout(timerA);
+      if (timerB !== null) window.clearTimeout(timerB);
+      timerA = window.setTimeout(syncKeyboardState, 70);
+      timerB = window.setTimeout(syncKeyboardState, 260);
+    };
+
+    syncKeyboardState();
+    vv?.addEventListener('resize', syncKeyboardState);
+    vv?.addEventListener('scroll', syncKeyboardState);
+    window.addEventListener('resize', syncKeyboardState);
+    document.addEventListener('focusin', handleFocusChange);
+    document.addEventListener('focusout', handleFocusChange);
+
+    return () => {
+      if (timerA !== null) window.clearTimeout(timerA);
+      if (timerB !== null) window.clearTimeout(timerB);
+      vv?.removeEventListener('resize', syncKeyboardState);
+      vv?.removeEventListener('scroll', syncKeyboardState);
+      window.removeEventListener('resize', syncKeyboardState);
+      document.removeEventListener('focusin', handleFocusChange);
+      document.removeEventListener('focusout', handleFocusChange);
+      root.classList.remove('is-kb-open');
+    };
+  }, []);
 
   const {
     state,

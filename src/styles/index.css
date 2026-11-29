@@ -53,6 +53,18 @@ body,
   padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(92px + env(safe-area-inset-bottom, 0px));
 }
 
+html.is-kb-open .tt-bottom-nav {
+  display: none;
+}
+
+html.is-kb-open .tt-main {
+  padding-bottom: 18px;
+}
+
+html.is-kb-open .tt-textarea {
+  min-height: 112px;
+}
+
 .tt-bottom-nav {
   position: fixed;
   left: 0;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Square } from 'lucide-react';
 import type { ActiveSession, TimeEntry } from '../types/tracker';
 import { findTaskUmbrellaSuggestions } from '../utils/taskSuggestions';
@@ -33,6 +33,31 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   const [idleTask, setIdleTask] = useState<string>('');
   const [idleNotes, setIdleNotes] = useState<string>('');
   const taskInputRef = useRef<HTMLInputElement | null>(null);
+  const formAnchorRef = useRef<HTMLDivElement | null>(null);
+  const alignTimersRef = useRef<{ a: number | null; b: number | null }>({
+    a: null,
+    b: null,
+  });
+
+  const alignFormViewport = useCallback(() => {
+    const scrollToAnchor = () => {
+      formAnchorRef.current?.scrollIntoView({
+        block: 'center',
+        behavior: 'smooth',
+      });
+    };
+    if (alignTimersRef.current.a !== null) window.clearTimeout(alignTimersRef.current.a);
+    if (alignTimersRef.current.b !== null) window.clearTimeout(alignTimersRef.current.b);
+    alignTimersRef.current.a = window.setTimeout(scrollToAnchor, 70);
+    alignTimersRef.current.b = window.setTimeout(scrollToAnchor, 260);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (alignTimersRef.current.a !== null) window.clearTimeout(alignTimersRef.current.a);
+      if (alignTimersRef.current.b !== null) window.clearTimeout(alignTimersRef.current.b);
+    };
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -233,6 +258,7 @@ export const TrackPage: React.FC<TrackPageProps> = ({
             id="tt-category-select"
             className="tt-select"
             value={currentCategory}
+            onFocus={alignFormViewport}
             onChange={(e) => handleCategoryChange(e.target.value)}
           >
             {selectOptions.map((cat) => (
@@ -243,7 +269,7 @@ export const TrackPage: React.FC<TrackPageProps> = ({
           </select>
         </div>
 
-        <div className="tt-field-group">
+        <div ref={formAnchorRef} className="tt-field-group">
           <label className="tt-label" htmlFor="tt-exact-task">
             {active.mode === 'negative'
               ? 'Exact task next'
@@ -260,6 +286,7 @@ export const TrackPage: React.FC<TrackPageProps> = ({
                 : 'What exact task are you doing?'
             }
             value={currentTask}
+            onFocus={alignFormViewport}
             onChange={(e) => handleTaskChange(e.target.value)}
           />
 
@@ -293,6 +320,7 @@ export const TrackPage: React.FC<TrackPageProps> = ({
             rows={5}
             placeholder="Exact details of what you are doing…"
             value={currentNotes}
+            onFocus={alignFormViewport}
             onChange={(e) => handleNotesChange(e.target.value)}
           />
         </div>
