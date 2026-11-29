@@ -166,7 +166,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
         </div>
 
         <div className="tt-morning-times">
-          <label className="tt-morning-time-field">
+          <label className="tt-morning-time-row">
             <span className="tt-morning-time-label">Write night before</span>
             <input
               type="time"
@@ -178,7 +178,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
             />
           </label>
 
-          <label className="tt-morning-time-field">
+          <label className="tt-morning-time-row">
             <span className="tt-morning-time-label">Morning alert</span>
             <input
               type="time"
