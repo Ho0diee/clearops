@@ -1,16 +1,52 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { List, Timer } from 'lucide-react';
+import { List, Moon, Timer } from 'lucide-react';
 import { useTrackerStore } from './hooks/useTrackerStore';
 import { useWakeLock } from './hooks/useWakeLock';
 import { TrackPage } from './components/TrackPage';
 import { TimelinePage } from './components/TimelinePage';
+import { MorningNotesPage, type MorningDayOffset } from './components/MorningNotesPage';
 import { getLocalDateIso } from './utils/time';
 
-type PageTab = 'track' | 'timeline';
+type PageTab = 'track' | 'timeline' | 'morning';
+
+function parseInitialRoute(): { tab: PageTab; day?: MorningDayOffset } {
+  if (typeof window === 'undefined') return { tab: 'track' };
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    const dayParam = params.get('day');
+    const tab: PageTab =
+      tabParam === 'morning'
+        ? 'morning'
+        : tabParam === 'timeline'
+        ? 'timeline'
+        : 'track';
+    const day: MorningDayOffset | undefined =
+      dayParam === 'yesterday' || dayParam === 'today' || dayParam === 'tomorrow'
+        ? dayParam
+        : undefined;
+    return { tab, day };
+  } catch {
+    return { tab: 'track' };
+  }
+}
 
 export const App: React.FC = () => {
-  const [page, setPage] = useState<PageTab>('track');
+  const initialRoute = useMemo(() => parseInitialRoute(), []);
+  const [page, setPage] = useState<PageTab>(initialRoute.tab);
+  const [morningInitialDay, setMorningInitialDay] = useState<MorningDayOffset | undefined>(
+    initialRoute.day
+  );
   const wakeLock = useWakeLock();
+
+  useEffect(() => {
+    const isDark = page === 'morning';
+    document.documentElement.classList.toggle('is-dark-screen', isDark);
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', isDark ? '#0f0f10' : '#faf9f5');
+    }
+  }, [page]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -58,6 +94,8 @@ export const App: React.FC = () => {
     resetNegativeToIdle,
     updateEntry,
     deleteEntry,
+    setMorningNote,
+    updateMorningReminders,
   } = useTrackerStore();
 
   const todayCount = useMemo(() => {
@@ -86,13 +124,21 @@ export const App: React.FC = () => {
             onUpdateActiveFields={updateActiveFields}
             onResetToIdle={resetNegativeToIdle}
           />
-        ) : (
+        ) : page === 'timeline' ? (
           <TimelinePage
             entries={state.entries}
             active={state.active}
             categories={state.categories}
             onUpdateEntry={updateEntry}
             onDeleteEntry={deleteEntry}
+          />
+        ) : (
+          <MorningNotesPage
+            initialDay={morningInitialDay}
+            morningNotes={state.morningNotes}
+            morningReminders={state.morningReminders}
+            onChangeNote={setMorningNote}
+            onUpdateReminders={updateMorningReminders}
           />
         )}
       </main>
@@ -115,6 +161,17 @@ export const App: React.FC = () => {
             <List size={16} />
             <span>Day Log</span>
             {todayCount > 0 && <span className="tt-tab-count">{todayCount}</span>}
+          </button>
+          <button
+            type="button"
+            className={`tt-tab ${page === 'morning' ? 'is-active' : ''}`}
+            onClick={() => {
+              setMorningInitialDay(undefined);
+              setPage('morning');
+            }}
+          >
+            <Moon size={16} />
+            <span>Morning</span>
           </button>
         </div>
       </nav>

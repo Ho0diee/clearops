@@ -1,5 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/schedules/morning-push.ts": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }],
+      "maxDuration": 30
+    }
+  },
+  "schedules": {
+    "morning-notes-push": {
+      "schedule": "*/5 * * * *",
+      "timezone": "America/New_York",
+      "function": "api/schedules/morning-push"
+    }
+  },
   "headers": [
     {
       "source": "/sw.js",

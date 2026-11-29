@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_CATEGORIES_SHEET_URL,
   DEFAULT_DATA_SHEET_URL,
+  DEFAULT_MORNING_REMINDERS,
   INITIAL_CATEGORIES,
   type ActiveSession,
+  type MorningReminderSettings,
   type SheetsAuthStatus,
   type TimeEntry,
   type TrackerState,
@@ -22,6 +24,8 @@ function createDefaultState(): TrackerState {
     lastCategoriesSyncMs: null,
     entries: [],
     active: { mode: 'idle' },
+    morningNotes: {},
+    morningReminders: { ...DEFAULT_MORNING_REMINDERS },
     updatedAtMs: 0,
   };
 }
@@ -74,6 +78,31 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     }
   }
 
+  const morningNotes: Record<string, string> = {};
+  if (raw.morningNotes && typeof raw.morningNotes === 'object') {
+    for (const [k, v] of Object.entries(raw.morningNotes)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof v === 'string') {
+        morningNotes[k] = v;
+      }
+    }
+  }
+
+  const rawRem = raw.morningReminders;
+  const morningReminders: MorningReminderSettings = {
+    nightTime:
+      typeof rawRem?.nightTime === 'string' && /^\d{2}:\d{2}$/.test(rawRem.nightTime)
+        ? rawRem.nightTime
+        : DEFAULT_MORNING_REMINDERS.nightTime,
+    morningTime:
+      typeof rawRem?.morningTime === 'string' && /^\d{2}:\d{2}$/.test(rawRem.morningTime)
+        ? rawRem.morningTime
+        : DEFAULT_MORNING_REMINDERS.morningTime,
+    enabled:
+      typeof rawRem?.enabled === 'boolean'
+        ? rawRem.enabled
+        : DEFAULT_MORNING_REMINDERS.enabled,
+  };
+
   return {
     sheetUrl:
       typeof raw.sheetUrl === 'string' && raw.sheetUrl.trim()
@@ -88,6 +117,8 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
       typeof raw.lastCategoriesSyncMs === 'number' ? raw.lastCategoriesSyncMs : null,
     entries,
     active,
+    morningNotes,
+    morningReminders,
     updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : 0,
   };
 }
@@ -695,6 +726,40 @@ export function useTrackerStore() {
     [pushToCloud, syncDateToDataSheet]
   );
 
+  const setMorningNote = useCallback(
+    (dateIso: string, text: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      const nowMs = Date.now();
+      updateState((prev) => ({
+        ...prev,
+        morningNotes: {
+          ...prev.morningNotes,
+          [dateIso]: text,
+        },
+        updatedAtMs: nowMs,
+      }));
+    },
+    [updateState]
+  );
+
+  const updateMorningReminders = useCallback(
+    (patch: Partial<MorningReminderSettings>) => {
+      const nowMs = Date.now();
+      updateState(
+        (prev) => ({
+          ...prev,
+          morningReminders: {
+            ...prev.morningReminders,
+            ...patch,
+          },
+          updatedAtMs: nowMs,
+        }),
+        true
+      );
+    },
+    [updateState]
+  );
+
   const updateSheetUrls = useCallback(
     (urls: { sheetUrl?: string; dataSheetUrl?: string }) => {
       const nowMs = Date.now();
@@ -731,6 +796,8 @@ export function useTrackerStore() {
     resetNegativeToIdle,
     updateEntry,
     deleteEntry,
+    setMorningNote,
+    updateMorningReminders,
     refreshCategories,
     syncDateToDataSheet,
     updateSheetUrls,

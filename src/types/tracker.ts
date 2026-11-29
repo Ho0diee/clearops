@@ -14,6 +14,18 @@ export const INITIAL_CATEGORIES = [
   'School',
 ];
 
+export interface MorningReminderSettings {
+  nightTime: string;
+  morningTime: string;
+  enabled: boolean;
+}
+
+export const DEFAULT_MORNING_REMINDERS: MorningReminderSettings = {
+  nightTime: '22:00',
+  morningTime: '06:00',
+  enabled: true,
+};
+
 export interface TimeEntry {
   id: string;
   date: string;
@@ -50,6 +62,8 @@ export interface TrackerState {
   lastCategoriesSyncMs: number | null;
   entries: TimeEntry[];
   active: ActiveSession;
+  morningNotes: Record<string, string>;
+  morningReminders: MorningReminderSettings;
   updatedAtMs: number;
 }
 

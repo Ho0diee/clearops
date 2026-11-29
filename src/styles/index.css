@@ -89,9 +89,9 @@ html.is-kb-open .tt-main {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-width: 112px;
-  padding: 9px 16px;
+  gap: 6px;
+  min-width: 96px;
+  padding: 9px 13px;
   border: none;
   border-radius: 9px;
   background: transparent;
@@ -708,4 +708,216 @@ html.is-kb-open .tt-main {
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
+}
+
+/* Dark Mode Screen (Morning Notes) */
+html.is-dark-screen,
+html.is-dark-screen body,
+html.is-dark-screen #root {
+  background-color: #0f0f10;
+  color: #f4f4f5;
+}
+
+html.is-dark-screen .tt-bottom-nav {
+  background: rgba(15, 15, 16, 0.92);
+  border-top-color: #27272a;
+}
+
+html.is-dark-screen .tt-tabs {
+  background: #18181b;
+  border-color: #27272a;
+}
+
+html.is-dark-screen .tt-tab {
+  color: #a1a1aa;
+}
+
+html.is-dark-screen .tt-tab.is-active {
+  background: #27272a;
+  color: #f4f4f5;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+html.is-dark-screen .tt-tab-count {
+  background: #3f3f46;
+  color: #f4f4f5;
+}
+
+.tt-morning-page {
+  gap: 14px;
+}
+
+.tt-morning-switcher {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  background: #18181b;
+  border: 1px solid #27272a;
+  border-radius: 12px;
+}
+
+.tt-morning-seg {
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #a1a1aa;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tt-morning-seg.is-active {
+  background: #27272a;
+  color: #f59e0b;
+}
+
+.tt-morning-header {
+  padding: 2px 4px;
+}
+
+.tt-morning-date {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: #f4f4f5;
+}
+
+.tt-morning-paper {
+  background: #161618;
+  border: 1px solid #27272a;
+  border-radius: 16px;
+  padding: 14px 16px;
+}
+
+.tt-morning-textarea {
+  width: 100%;
+  min-height: 44dvh;
+  border: none;
+  background: transparent;
+  color: #f4f4f5;
+  caret-color: #f59e0b;
+  font-family: inherit;
+  font-size: 17px;
+  line-height: 1.6;
+  resize: none;
+}
+
+.tt-morning-textarea::placeholder {
+  color: #71717a;
+}
+
+.tt-morning-textarea:focus {
+  outline: none;
+}
+
+.tt-morning-reminders {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: #161618;
+  border: 1px solid #27272a;
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.tt-morning-rem-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tt-morning-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid #27272a;
+  background: #1f1f23;
+  color: #a1a1aa;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tt-morning-toggle.is-on {
+  border-color: rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fbbf24;
+}
+
+.tt-morning-push-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4ade80;
+}
+
+.tt-morning-push-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4ade80;
+}
+
+.tt-morning-enable-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: #f59e0b;
+  color: #0f0f10;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tt-morning-times {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.tt-morning-time-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tt-morning-time-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #a1a1aa;
+}
+
+.tt-morning-time-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #27272a;
+  background: #0f0f10;
+  color: #f4f4f5;
+  color-scheme: dark;
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.tt-morning-time-input:focus {
+  outline: 2px solid #f59e0b;
+  outline-offset: -1px;
+}
+
+.tt-morning-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #a1a1aa;
 }
