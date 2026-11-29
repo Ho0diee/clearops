@@ -7,11 +7,9 @@ import {
   ChevronRight,
   ChevronUp,
   Pencil,
-  RefreshCw,
   Trash2,
 } from 'lucide-react';
-import type { ActiveSession, SheetsAuthStatus, TimeEntry } from '../types/tracker';
-import type { SheetSyncStatus } from '../hooks/useTrackerStore';
+import type { ActiveSession, TimeEntry } from '../types/tracker';
 import {
   addDaysIso,
   computeDayGaps,
@@ -26,24 +24,16 @@ interface TimelinePageProps {
   entries: TimeEntry[];
   active: ActiveSession;
   categories: string[];
-  sheetsAuth: SheetsAuthStatus;
-  sheetSyncStatus: SheetSyncStatus;
-  sheetSyncError: string | null;
   onUpdateEntry: (id: string, patch: { category?: string; task?: string; notes?: string }) => void;
   onDeleteEntry: (id: string) => void;
-  onSyncDay: (dateIso: string) => Promise<unknown>;
 }
 
 export const TimelinePage: React.FC<TimelinePageProps> = ({
   entries,
   active,
   categories,
-  sheetsAuth,
-  sheetSyncStatus,
-  sheetSyncError,
   onUpdateEntry,
   onDeleteEntry,
-  onSyncDay,
 }) => {
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateIso());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -88,6 +78,13 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
   const totalItemsCount =
     dayEntries.length + (isToday && active.mode === 'running' ? 1 : 0);
 
+  const wakeStartMs =
+    dayEntries.length > 0
+      ? dayEntries[0].startMs
+      : isToday && active.mode === 'running'
+      ? active.startedAtMs
+      : null;
+
   const toggleExpanded = (entryId: string) => {
     setCollapsedIds((prev) => ({
       ...prev,
@@ -131,9 +128,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
             onClick={() => setSelectedDate(getLocalDateIso())}
             title="Jump to today"
           >
-            <span className="tt-date-title">
-              {isToday ? `Today · ${formatShortDateHeader(selectedDate)}` : formatShortDateHeader(selectedDate)}
-            </span>
+            <span className="tt-date-title">{formatShortDateHeader(selectedDate)}</span>
           </button>
 
           <button
@@ -148,62 +143,29 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
 
         <div className="tt-summary-strip">
           <span>
+            {wakeStartMs !== null ? `Up ${formatShortTime(wakeStartMs)} · ` : ''}
             {totalItemsCount} {totalItemsCount === 1 ? 'block' : 'blocks'} ·{' '}
             {formatDurationBrief(totalTrackedMs)} tracked
           </span>
 
-          <div className="tt-summary-right">
-            {dayEntries.length > 0 && (
-              <span className={`tt-gap-badge ${gapCount === 0 ? 'is-clean' : 'is-warn'}`}>
-                {gapCount === 0 ? (
-                  <>
-                    <Check size={13} />
-                    <span>No empty spots</span>
-                  </>
-                ) : (
-                  <>
-                    <AlertTriangle size={13} />
-                    <span>
-                      {gapCount} {gapCount === 1 ? 'gap' : 'gaps'} ({formatDurationBrief(totalGapMs)})
-                    </span>
-                  </>
-                )}
-              </span>
-            )}
-
-            {sheetsAuth.connected ? (
-              <button
-                type="button"
-                className="tt-sync-pill"
-                disabled={sheetSyncStatus === 'syncing'}
-                onClick={() => void onSyncDay(selectedDate)}
-                title={`Sync ${selectedDate} tab to Intution Data`}
-              >
-                <RefreshCw
-                  size={12}
-                  className={sheetSyncStatus === 'syncing' ? 'tt-spin' : ''}
-                />
-                <span>
-                  {sheetSyncStatus === 'syncing'
-                    ? 'Syncing…'
-                    : sheetSyncStatus === 'synced'
-                    ? 'Synced'
-                    : 'Sync Sheet'}
-                </span>
-              </button>
-            ) : (
-              <a className="tt-sync-pill is-warn" href="/api/schoolwork/oauth?action=start">
-                Connect Sheet
-              </a>
-            )}
-          </div>
+          {dayEntries.length > 0 && (
+            <span className={`tt-gap-badge ${gapCount === 0 ? 'is-clean' : 'is-warn'}`}>
+              {gapCount === 0 ? (
+                <>
+                  <Check size={13} />
+                  <span>No empty spots</span>
+                </>
+              ) : (
+                <>
+                  <AlertTriangle size={13} />
+                  <span>
+                    {gapCount} {gapCount === 1 ? 'gap' : 'gaps'} ({formatDurationBrief(totalGapMs)})
+                  </span>
+                </>
+              )}
+            </span>
+          )}
         </div>
-
-        {sheetSyncError && sheetSyncStatus === 'error' && (
-          <div className="tt-error-banner" role="alert">
-            <span>{sheetSyncError}</span>
-          </div>
-        )}
       </section>
 
       <div className="tt-timeline-list">

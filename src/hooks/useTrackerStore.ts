@@ -524,9 +524,9 @@ export function useTrackerStore() {
 
       if (cancelled) return;
 
-      // 3. Consistently pull categories from Intution Categories
+      // 3. Consistently pull categories from Intution Categories (silently)
       await refreshCategories(stateRef.current.sheetUrl, {
-        silentAuthError: !isConnected,
+        silentAuthError: true,
       });
 
       // 4. If user just completed OAuth or already has entries today while connected, ensure today's tab is synced
@@ -545,16 +545,26 @@ export function useTrackerStore() {
     };
   }, [pushToCloud, refreshCategories, syncDateToDataSheet]);
 
-  // Re-pull categories automatically when returning to the app (throttled to every 60s)
+  // Re-pull categories automatically on tab focus (throttled 60s) and every 2 minutes while active
   useEffect(() => {
-    const onVisibility = () => {
+    const quietRefresh = () => {
       if (document.visibilityState !== 'visible') return;
       if (!authRef.current.connected) return;
       if (Date.now() - lastCatFetchMsRef.current < 60_000) return;
       void refreshCategories(stateRef.current.sheetUrl, { silentAuthError: true });
     };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && authRef.current.connected) {
+        void refreshCategories(stateRef.current.sheetUrl, { silentAuthError: true });
+      }
+    }, 120_000);
+
+    document.addEventListener('visibilitychange', quietRefresh);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', quietRefresh);
+    };
   }, [refreshCategories]);
 
   const startTimer = useCallback(

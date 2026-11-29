@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Link2, Play, RefreshCw, Square } from 'lucide-react';
-import type { ActiveSession, SheetsAuthStatus } from '../types/tracker';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Play, Square } from 'lucide-react';
+import type { ActiveSession, TimeEntry } from '../types/tracker';
+import { findTaskUmbrellaSuggestions } from '../utils/taskSuggestions';
 import {
   formatFullDate,
   formatHms,
@@ -11,29 +12,21 @@ import {
 interface TrackPageProps {
   active: ActiveSession;
   categories: string[];
-  sheetsAuth: SheetsAuthStatus;
-  categoriesLoading: boolean;
-  categoriesError: string | null;
+  entries: TimeEntry[];
   onStart: (category: string, task: string, notes: string) => void;
   onStop: () => void;
   onUpdateActiveFields: (patch: { category?: string; task?: string; notes?: string }) => void;
   onResetToIdle: () => void;
-  onRefreshCategories: () => void;
-  onOpenSheetModal: () => void;
 }
 
 export const TrackPage: React.FC<TrackPageProps> = ({
   active,
   categories,
-  sheetsAuth,
-  categoriesLoading,
-  categoriesError,
+  entries,
   onStart,
   onStop,
   onUpdateActiveFields,
   onResetToIdle,
-  onRefreshCategories,
-  onOpenSheetModal,
 }) => {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [idleCategory, setIdleCategory] = useState<string>(categories[0] || 'Self Inprovement');
@@ -87,11 +80,16 @@ export const TrackPage: React.FC<TrackPageProps> = ({
       ? [currentCategory, ...categories]
       : categories;
 
+  const taskSuggestions = useMemo(
+    () => findTaskUmbrellaSuggestions(currentTask, entries, 3),
+    [currentTask, entries]
+  );
+
   let taskClockText = '00:00:00';
   let statusText = 'Ready to start';
   if (active.mode === 'running') {
     taskClockText = formatHms(Math.max(0, nowMs - active.startedAtMs));
-    statusText = 'Tracking now — edit category, task, or notes anytime';
+    statusText = 'Tracking now';
   } else if (active.mode === 'negative') {
     const negMs = Math.max(0, nowMs - active.stoppedAtMs);
     taskClockText = `-${formatHms(negMs)}`;
@@ -147,11 +145,8 @@ export const TrackPage: React.FC<TrackPageProps> = ({
 
   return (
     <div className="tt-page">
-      <section className="tt-card tt-day-card" aria-label="Day and 6 AM clock">
-        <div className="tt-day-meta">
-          <span className="tt-label">Today</span>
-          <h1 className="tt-date-heading">{fullDateLabel}</h1>
-        </div>
+      <section className="tt-card tt-day-card" aria-label="Date and 6 AM clock">
+        <h1 className="tt-date-heading">{fullDateLabel}</h1>
         <div className="tt-sixam-row">
           <span className="tt-sixam-caption">
             {isBeforeSixAm ? 'Until 6:00 AM' : 'Since 6:00 AM'}
@@ -227,39 +222,10 @@ export const TrackPage: React.FC<TrackPageProps> = ({
           )}
         </button>
 
-        {!sheetsAuth.connected && (
-          <a className="tt-connect-banner" href="/api/schoolwork/oauth?action=start">
-            <Link2 size={15} />
-            <span>Connect Google Sheets to auto-save daily tabs &amp; pull categories</span>
-          </a>
-        )}
-
-        {categoriesError && (
-          <div className="tt-error-banner" role="alert">
-            <span>{categoriesError}</span>
-            <button type="button" className="tt-link-btn" onClick={onOpenSheetModal}>
-              Sheets
-            </button>
-          </div>
-        )}
-
         <div className="tt-field-group">
-          <div className="tt-field-label-row">
-            <label className="tt-label" htmlFor="tt-category-select">
-              Category
-            </label>
-            <button
-              type="button"
-              className="tt-icon-inline-btn"
-              onClick={onRefreshCategories}
-              disabled={categoriesLoading}
-              title="Pull latest categories from Intution Categories"
-            >
-              <RefreshCw size={13} className={categoriesLoading ? 'tt-spin' : ''} />
-              <span>{categoriesLoading ? 'Syncing…' : 'Sync Sheet'}</span>
-            </button>
-          </div>
-
+          <label className="tt-label" htmlFor="tt-category-select">
+            Category
+          </label>
           <select
             id="tt-category-select"
             className="tt-select"
@@ -277,7 +243,7 @@ export const TrackPage: React.FC<TrackPageProps> = ({
         <div className="tt-field-group">
           <label className="tt-label" htmlFor="tt-exact-task">
             {active.mode === 'negative'
-              ? 'Exact task next (what are you starting?)'
+              ? 'Exact task next'
               : 'Exact task'}
           </label>
           <input
@@ -293,17 +259,36 @@ export const TrackPage: React.FC<TrackPageProps> = ({
             value={currentTask}
             onChange={(e) => handleTaskChange(e.target.value)}
           />
+
+          {taskSuggestions.length > 0 && (
+            <div className="tt-nudge-row" aria-live="polite">
+              <span className="tt-nudge-label">Use previous:</span>
+              <div className="tt-nudge-pills">
+                {taskSuggestions.map((s) => (
+                  <button
+                    key={s.task}
+                    type="button"
+                    className="tt-nudge-pill"
+                    onClick={() => handleTaskChange(s.task)}
+                  >
+                    <span>{s.task}</span>
+                    <span className="tt-nudge-count">{s.count}×</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="tt-field-group">
           <label className="tt-label" htmlFor="tt-task-notes">
-            Notes
+            Exact notes
           </label>
           <textarea
             id="tt-task-notes"
             className={`tt-textarea ${active.mode === 'negative' ? 'is-negative-prompt' : ''}`.trim()}
-            rows={2}
-            placeholder="Optional details or context…"
+            rows={5}
+            placeholder="Exact details of what you are doing…"
             value={currentNotes}
             onChange={(e) => handleNotesChange(e.target.value)}
           />
