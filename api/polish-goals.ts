@@ -93,7 +93,7 @@ function parseBulletsResponse(rawText: string): string[] {
 
   return cleaned
     .split(/\r?\n/)
-    .map((line) => line.replace(/^[-*•\d.)\s]+/, '').trim())
+    .map((line) => line.replace(/^(?:[-*•]+|\d+[.)])\s*/, '').trim())
     .filter(Boolean);
 }
 
