@@ -33,6 +33,12 @@ interface TimelinePageProps {
     patch: { category?: string; task?: string; notes?: string },
   ) => void;
   onDeleteEntry: (id: string) => void;
+  onRenameCategory: (oldCategory: string, newCategory: string) => void;
+  onRenameSubcategory: (
+    category: string,
+    oldSubcategory: string,
+    newSubcategory: string,
+  ) => void;
 }
 
 type DayLogViewMode = 'by-time' | 'by-category';
@@ -67,12 +73,16 @@ export function TimelinePage({
   categories,
   onUpdateEntry,
   onDeleteEntry,
+  onRenameCategory,
+  onRenameSubcategory,
 }: TimelinePageProps) {
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateIso());
-  const [viewMode, setViewMode] = useState<DayLogViewMode>('by-time');
+  const [viewMode, setViewMode] = useState<DayLogViewMode>('by-category');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
-  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(() => new Set());
+  const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [expandedSubcategories, setExpandedSubcategories] = useState<Set<string>>(
     () => new Set(),
   );
@@ -80,6 +90,12 @@ export function TimelinePage({
   const [editCategory, setEditCategory] = useState('');
   const [editTask, setEditTask] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
+  const [renamingSubcategory, setRenamingSubcategory] = useState<{
+    category: string;
+    taskLabel: string;
+  } | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -225,7 +241,7 @@ export function TimelinePage({
   };
 
   const toggleCategoryExpand = (cat: string) => {
-    setExpandedCategories((prev) => {
+    setCollapsedCategories((prev) => {
       const next = new Set(prev);
       if (next.has(cat)) {
         next.delete(cat);
@@ -234,6 +250,39 @@ export function TimelinePage({
       }
       return next;
     });
+  };
+
+  const startRenameCategory = (category: string) => {
+    setRenamingSubcategory(null);
+    setRenamingCategory(category);
+    setRenameDraft(category);
+  };
+
+  const submitRenameCategory = (oldCategory: string) => {
+    const trimmed = renameDraft.trim();
+    if (trimmed && trimmed !== oldCategory) {
+      onRenameCategory(oldCategory, trimmed);
+    }
+    setRenamingCategory(null);
+  };
+
+  const startRenameSubcategory = (category: string, taskLabel: string) => {
+    setRenamingCategory(null);
+    setRenamingSubcategory({ category, taskLabel });
+    setRenameDraft(taskLabel === 'General' ? '' : taskLabel);
+  };
+
+  const submitRenameSubcategory = (category: string, oldSubcategory: string) => {
+    const trimmed = renameDraft.trim();
+    if (trimmed && trimmed !== oldSubcategory) {
+      onRenameSubcategory(category, oldSubcategory, trimmed);
+    }
+    setRenamingSubcategory(null);
+  };
+
+  const cancelRename = () => {
+    setRenamingCategory(null);
+    setRenamingSubcategory(null);
   };
 
   const toggleSubcategoryExpand = (subCompoundKey: string) => {
@@ -518,7 +567,8 @@ export function TimelinePage({
         <section className="tt-timeline-list">
           {categoryGroups.map((group) => {
             const catColor = getCategoryColor(group.category);
-            const isExpanded = expandedCategories.has(group.category);
+            const isExpanded = !collapsedCategories.has(group.category);
+            const isRenamingCat = renamingCategory === group.category;
             const pct = Math.max(
               4,
               Math.round((group.totalMs / maxCategoryMs) * 100),
@@ -534,30 +584,82 @@ export function TimelinePage({
                   borderLeftColor: catColor.accent,
                 }}
               >
-                <button
-                  type="button"
-                  className="tt-cat-accordion-btn"
+                <div
+                  className="tt-cat-header-box"
                   style={{
                     backgroundColor: catColor.bg,
                     color: catColor.text,
                   }}
-                  onClick={() => toggleCategoryExpand(group.category)}
-                  aria-expanded={isExpanded}
                 >
-                  <div className="tt-cat-accordion-top">
-                    <div className="tt-cat-accordion-left">
-                      <span className="tt-cat-group-name">{group.category}</span>
-                      <span className="tt-cat-accordion-count">
-                        · {subCount} {subCount === 1 ? 'subcategory' : 'subcategories'}
-                      </span>
+                  {isRenamingCat ? (
+                    <div className="tt-cat-rename-row">
+                      <input
+                        type="text"
+                        className="tt-cat-rename-input"
+                        value={renameDraft}
+                        autoFocus
+                        aria-label="Rename category"
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            submitRenameCategory(group.category);
+                          } else if (e.key === 'Escape') {
+                            cancelRename();
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="tt-cat-rename-btn is-save"
+                        onClick={() => submitRenameCategory(group.category)}
+                        aria-label="Save category name"
+                      >
+                        <Check size={14} strokeWidth={2.5} />
+                      </button>
+                      <button
+                        type="button"
+                        className="tt-cat-rename-btn"
+                        onClick={cancelRename}
+                        aria-label="Cancel rename"
+                      >
+                        <X size={14} strokeWidth={2.5} />
+                      </button>
                     </div>
-                    <div className="tt-cat-accordion-right">
-                      <span className="tt-cat-group-stats">
-                        {formatDurationBrief(group.totalMs)}
-                      </span>
-                      {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  ) : (
+                    <div className="tt-cat-accordion-top">
+                      <button
+                        type="button"
+                        className="tt-cat-header-main"
+                        onClick={() => toggleCategoryExpand(group.category)}
+                        aria-expanded={isExpanded}
+                      >
+                        <div className="tt-cat-accordion-left">
+                          <span className="tt-cat-group-name">{group.category}</span>
+                          <span className="tt-cat-accordion-count">
+                            · {subCount} {subCount === 1 ? 'subcategory' : 'subcategories'}
+                          </span>
+                        </div>
+                        <div className="tt-cat-accordion-right">
+                          <span className="tt-cat-group-stats">
+                            {formatDurationBrief(group.totalMs)}
+                          </span>
+                          {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        className="tt-cat-head-edit-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          startRenameCategory(group.category);
+                        }}
+                        aria-label={`Rename ${group.category}`}
+                      >
+                        <Pencil size={13} />
+                      </button>
                     </div>
-                  </div>
+                  )}
                   <div className="tt-cat-bar-track">
                     <div
                       className="tt-cat-bar-fill"
@@ -567,7 +669,7 @@ export function TimelinePage({
                       }}
                     />
                   </div>
-                </button>
+                </div>
 
                 {isExpanded && (
                   <div className="tt-subcat-list">
@@ -579,6 +681,9 @@ export function TimelinePage({
                         sub.items.some(
                           (item) => item.entry !== null && editingId === item.entry.id,
                         );
+                      const isRenamingSub =
+                        renamingSubcategory?.category === group.category &&
+                        renamingSubcategory?.taskLabel === sub.taskLabel;
 
                       return (
                         <div
@@ -590,43 +695,96 @@ export function TimelinePage({
                             borderLeftColor: subColor.accent,
                           }}
                         >
-                          <button
-                            type="button"
-                            className="tt-subcat-head"
-                            onClick={() => toggleSubcategoryExpand(subCompoundKey)}
-                            aria-expanded={isSubExpanded}
-                          >
-                            <div className="tt-subcat-title-wrap">
-                              <span
-                                className="tt-subcat-dot"
-                                style={{ backgroundColor: subColor.accent }}
-                                aria-hidden="true"
+                          {isRenamingSub ? (
+                            <div className="tt-cat-rename-row">
+                              <input
+                                type="text"
+                                className="tt-cat-rename-input"
+                                value={renameDraft}
+                                autoFocus
+                                aria-label="Rename subcategory"
+                                onChange={(e) => setRenameDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    submitRenameSubcategory(group.category, sub.taskLabel);
+                                  } else if (e.key === 'Escape') {
+                                    cancelRename();
+                                  }
+                                }}
                               />
-                              <span
-                                className="tt-subcat-name"
-                                style={{ color: subColor.text }}
+                              <button
+                                type="button"
+                                className="tt-cat-rename-btn is-save"
+                                onClick={() =>
+                                  submitRenameSubcategory(group.category, sub.taskLabel)
+                                }
+                                aria-label="Save subcategory name"
                               >
-                                {sub.taskLabel}
-                              </span>
-                              <span className="tt-subcat-count">
-                                {sub.items.length}{' '}
-                                {sub.items.length === 1 ? 'session' : 'sessions'}
-                              </span>
+                                <Check size={14} strokeWidth={2.5} />
+                              </button>
+                              <button
+                                type="button"
+                                className="tt-cat-rename-btn"
+                                onClick={cancelRename}
+                                aria-label="Cancel rename"
+                              >
+                                <X size={14} strokeWidth={2.5} />
+                              </button>
                             </div>
-                            <span
-                              className="tt-subcat-right"
-                              style={{ color: subColor.text }}
-                            >
-                              <span className="tt-subcat-total">
-                                {formatDurationBrief(sub.totalMs)}
-                              </span>
-                              {isSubExpanded ? (
-                                <ChevronUp size={15} />
-                              ) : (
-                                <ChevronDown size={15} />
-                              )}
-                            </span>
-                          </button>
+                          ) : (
+                            <div className="tt-subcat-head-row">
+                              <button
+                                type="button"
+                                className="tt-subcat-head-main"
+                                onClick={() => toggleSubcategoryExpand(subCompoundKey)}
+                                aria-expanded={isSubExpanded}
+                              >
+                                <div className="tt-subcat-title-wrap">
+                                  <span
+                                    className="tt-subcat-dot"
+                                    style={{ backgroundColor: subColor.accent }}
+                                    aria-hidden="true"
+                                  />
+                                  <span
+                                    className="tt-subcat-name"
+                                    style={{ color: subColor.text }}
+                                  >
+                                    {sub.taskLabel}
+                                  </span>
+                                  <span className="tt-subcat-count">
+                                    {sub.items.length}{' '}
+                                    {sub.items.length === 1 ? 'session' : 'sessions'}
+                                  </span>
+                                </div>
+                                <span
+                                  className="tt-subcat-right"
+                                  style={{ color: subColor.text }}
+                                >
+                                  <span className="tt-subcat-total">
+                                    {formatDurationBrief(sub.totalMs)}
+                                  </span>
+                                  {isSubExpanded ? (
+                                    <ChevronUp size={15} />
+                                  ) : (
+                                    <ChevronDown size={15} />
+                                  )}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                className="tt-cat-head-edit-btn"
+                                style={{ color: subColor.text }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  startRenameSubcategory(group.category, sub.taskLabel);
+                                }}
+                                aria-label={`Rename ${sub.taskLabel}`}
+                              >
+                                <Pencil size={13} />
+                              </button>
+                            </div>
+                          )}
 
                           {isSubExpanded && (
                             <div className="tt-subcat-sessions">

@@ -510,42 +510,6 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                 </button>
               </div>
             </form>
-          ) : composerMode === 'draft' ? (
-            <div className="tt-goal-composer-box">
-              <div className="tt-goals-scratch-head">
-                <span className="tt-goals-scratch-title">Draft notes</span>
-              </div>
-              {polishError && <div className="tt-polish-error">{polishError}</div>}
-              <textarea
-                aria-label={`Draft goals note for ${cleanDate}`}
-                className="tt-morning-textarea"
-                value={noteText}
-                autoFocus
-                placeholder="Write rough ideas like '6am coffee and wake up, create an app to track money, dinner at moms'..."
-                onChange={(e) => onChangeNote(selectedDate, e.target.value)}
-              />
-              <div className="tt-goal-composer-actions">
-                <button
-                  type="button"
-                  className="tt-goal-cancel-btn"
-                  onClick={() => {
-                    setComposerMode('none');
-                    setPolishError(null);
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="tt-polish-btn"
-                  disabled={!hasDraftText || polishing}
-                  onClick={() => void handlePolishNotes()}
-                >
-                  <Sparkles size={14} />
-                  <span>{polishing ? 'Polishing...' : 'Submit & Polish'}</span>
-                </button>
-              </div>
-            </div>
           ) : (
             <div className="tt-goals-action-row">
               <button
@@ -572,6 +536,51 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
           )}
         </div>
       </section>
+
+      {composerMode === 'draft' && (
+        <div
+          className="tt-draft-fullscreen"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Draft notes for ${cleanDate}`}
+        >
+          <div className="tt-draft-fullscreen-bar">
+            <button
+              type="button"
+              className="tt-goal-cancel-btn"
+              onClick={() => {
+                setComposerMode('none');
+                setPolishError(null);
+              }}
+            >
+              Cancel
+            </button>
+            <span className="tt-draft-fullscreen-title">Draft · {cleanDate}</span>
+            <button
+              type="button"
+              className="tt-polish-btn"
+              disabled={!hasDraftText || polishing}
+              onClick={() => void handlePolishNotes()}
+            >
+              <Sparkles size={14} />
+              <span>{polishing ? 'Polishing...' : 'Submit & Polish'}</span>
+            </button>
+          </div>
+          {polishError && (
+            <div className="tt-draft-fullscreen-err">
+              <div className="tt-polish-error">{polishError}</div>
+            </div>
+          )}
+          <textarea
+            aria-label={`Draft goals note for ${cleanDate}`}
+            className="tt-draft-fullscreen-textarea"
+            value={noteText}
+            autoFocus
+            placeholder="Write freely — brain dump routines, habits, times like '6am coffee and wake up', big ideas, tasks. Tap Submit & Polish when ready."
+            onChange={(e) => onChangeNote(selectedDate, e.target.value)}
+          />
+        </div>
+      )}
 
       <section className="tt-morning-reminders" aria-label="Day Goals notifications">
         <div className="tt-morning-rem-top">

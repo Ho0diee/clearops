@@ -1009,6 +1009,140 @@ export function useTrackerStore() {
     [scheduleSheetSync, updateState]
   );
 
+  const renameCategory = useCallback(
+    (oldCategory: string, newCategory: string) => {
+      const oldTrim = oldCategory.trim();
+      const newTrim = newCategory.trim();
+      if (!oldTrim || !newTrim || oldTrim === newTrim) return;
+
+      const oldLower = oldTrim.toLowerCase();
+      const nowMs = Date.now();
+      const prev = stateRef.current;
+      const affectedDates = new Set<string>();
+
+      const seenCats = new Set<string>();
+      const nextCategories: string[] = [];
+      for (const c of prev.categories) {
+        const mapped = c.trim().toLowerCase() === oldLower ? newTrim : c.trim();
+        const key = mapped.toLowerCase();
+        if (mapped && !seenCats.has(key)) {
+          seenCats.add(key);
+          nextCategories.push(mapped);
+        }
+      }
+      if (!seenCats.has(newTrim.toLowerCase())) {
+        nextCategories.push(newTrim);
+      }
+
+      const nextEntries = prev.entries.map((entry) => {
+        if (entry.category.trim().toLowerCase() !== oldLower) return entry;
+        affectedDates.add(entry.date);
+        return {
+          ...entry,
+          category: newTrim,
+          updatedAtMs: nowMs,
+        };
+      });
+
+      let nextActive = prev.active;
+      if (
+        prev.active.mode === 'running' &&
+        prev.active.category.trim().toLowerCase() === oldLower
+      ) {
+        nextActive = { ...prev.active, category: newTrim };
+        affectedDates.add(getLocalDateIso(nowMs));
+      } else if (
+        prev.active.mode === 'negative' &&
+        prev.active.draftCategory.trim().toLowerCase() === oldLower
+      ) {
+        nextActive = { ...prev.active, draftCategory: newTrim };
+      }
+
+      const nextState: TrackerState = {
+        ...prev,
+        categories: nextCategories,
+        entries: nextEntries,
+        active: nextActive,
+        updatedAtMs: nowMs,
+      };
+      stateRef.current = nextState;
+      saveLocalState(nextState);
+      setState(nextState);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+      void pushToCloud(nextState);
+
+      for (const d of affectedDates) {
+        scheduleSheetSync(d, 0);
+      }
+    },
+    [pushToCloud, scheduleSheetSync]
+  );
+
+  const renameSubcategory = useCallback(
+    (category: string, oldSubcategory: string, newSubcategory: string) => {
+      const catLower = category.trim().toLowerCase();
+      const oldSubTrim = oldSubcategory.trim() || 'General';
+      const oldSubLower = oldSubTrim.toLowerCase();
+      const newSubTrim = newSubcategory.trim();
+      if (!catLower || !newSubTrim || oldSubTrim === newSubTrim) return;
+
+      const nowMs = Date.now();
+      const prev = stateRef.current;
+      const affectedDates = new Set<string>();
+
+      const nextEntries = prev.entries.map((entry) => {
+        if (entry.category.trim().toLowerCase() !== catLower) return entry;
+        const entrySubLower = (entry.task.trim() || 'General').toLowerCase();
+        if (entrySubLower !== oldSubLower) return entry;
+        affectedDates.add(entry.date);
+        return {
+          ...entry,
+          task: newSubTrim,
+          updatedAtMs: nowMs,
+        };
+      });
+
+      let nextActive = prev.active;
+      if (
+        prev.active.mode === 'running' &&
+        prev.active.category.trim().toLowerCase() === catLower &&
+        (prev.active.task.trim() || 'General').toLowerCase() === oldSubLower
+      ) {
+        nextActive = { ...prev.active, task: newSubTrim };
+        affectedDates.add(getLocalDateIso(nowMs));
+      } else if (
+        prev.active.mode === 'negative' &&
+        prev.active.draftCategory.trim().toLowerCase() === catLower &&
+        (prev.active.draftTask.trim() || 'General').toLowerCase() === oldSubLower
+      ) {
+        nextActive = { ...prev.active, draftTask: newSubTrim };
+      }
+
+      const nextState: TrackerState = {
+        ...prev,
+        entries: nextEntries,
+        active: nextActive,
+        updatedAtMs: nowMs,
+      };
+      stateRef.current = nextState;
+      saveLocalState(nextState);
+      setState(nextState);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+      void pushToCloud(nextState);
+
+      for (const d of affectedDates) {
+        scheduleSheetSync(d, 0);
+      }
+    },
+    [pushToCloud, scheduleSheetSync]
+  );
+
   const updateMorningReminders = useCallback(
     (patch: Partial<MorningReminderSettings>) => {
       const nowMs = Date.now();
@@ -1069,6 +1203,8 @@ export function useTrackerStore() {
     updateDayGoalText,
     deleteDayGoal,
     setDayGoalRecurrence,
+    renameCategory,
+    renameSubcategory,
     updateMorningReminders,
     refreshCategories,
     syncDateToDataSheet,

@@ -100,6 +100,8 @@ export const App: React.FC = () => {
     updateDayGoalText,
     deleteDayGoal,
     setDayGoalRecurrence,
+    renameCategory,
+    renameSubcategory,
     updateMorningReminders,
   } = useTrackerStore();
 
@@ -136,6 +138,8 @@ export const App: React.FC = () => {
             categories={state.categories}
             onUpdateEntry={updateEntry}
             onDeleteEntry={deleteEntry}
+            onRenameCategory={renameCategory}
+            onRenameSubcategory={renameSubcategory}
           />
         ) : (
           <MorningNotesPage
