@@ -1,34 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "functions": {
-    "api/schoolwork/run.ts": {
-      "maxDuration": 60
-    },
-    "api/schedules/schoolwork-sync.ts": {
-      "experimentalTriggers": [{ "type": "schedule/v1beta" }],
-      "maxDuration": 60
-    },
-    "api/schedules/push-sweep.ts": {
-      "experimentalTriggers": [{ "type": "schedule/v1beta" }],
-      "maxDuration": 30
-    },
-    "api/queues/push-alert.ts": {
-      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "push-alerts" }],
-      "maxDuration": 30
-    }
-  },
-  "schedules": {
-    "schoolwork-hourly-sync": {
-      "schedule": "0 * * * *",
-      "timezone": "America/New_York",
-      "function": "api/schedules/schoolwork-sync"
-    },
-    "push-alert-sweep": {
-      "schedule": "*/15 * * * *",
-      "timezone": "America/New_York",
-      "function": "api/schedules/push-sweep"
-    }
-  },
   "headers": [
     {
       "source": "/sw.js",
