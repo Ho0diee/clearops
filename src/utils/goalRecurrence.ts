@@ -135,6 +135,8 @@ export function applyGoalRecurrenceToMap(
               group: sourceItem.group,
               seriesId,
               recurrence,
+              notifyAt: sourceItem.notifyAt,
+              notifyToken: sourceItem.notifyToken,
             });
           }
         } else {
@@ -172,6 +174,8 @@ export function applyGoalRecurrenceToMap(
       group: sourceItem.group,
       seriesId,
       recurrence,
+      notifyAt: sourceItem.notifyAt,
+      notifyToken: sourceItem.notifyToken,
       createdAtMs: nowMs,
     };
     nextMap[targetDate] = [...existingForDate, copy];

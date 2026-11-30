@@ -152,3 +152,66 @@ export function computeDayGaps(entries: TimeEntry[]): {
 
   return { gapCount, totalGapMs, gapsByAfterEntryId };
 }
+
+export function formatHhMmTo12Hour(hhmm: string): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  if (!match) return hhmm;
+  let hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (
+    Number.isNaN(hours) ||
+    Number.isNaN(minutes) ||
+    hours < 0 ||
+    hours > 23 ||
+    minutes < 0 ||
+    minutes > 59
+  ) {
+    return hhmm;
+  }
+  const suffix = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12;
+  if (hours === 0) hours = 12;
+  return `${hours}:${String(minutes).padStart(2, '0')} ${suffix}`;
+}
+
+export function inferDefaultNotifyTimeFromText(text: string): string {
+  const colonMatch = /\b(\d{1,2}):([0-5]\d)\s*(am|pm)?\b/i.exec(text);
+  if (colonMatch) {
+    let h = Number(colonMatch[1]);
+    const m = Number(colonMatch[2]);
+    const mer = colonMatch[3]?.toLowerCase();
+    if (mer === 'am' || mer === 'pm') {
+      if (h >= 1 && h <= 12) {
+        if (mer === 'pm' && h < 12) h += 12;
+        if (mer === 'am' && h === 12) h = 0;
+        return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      }
+    } else if (h >= 0 && h <= 23) {
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+  }
+
+  const merOnlyMatch = /\b(\d{1,2})\s*(am|pm)\b/i.exec(text);
+  if (merOnlyMatch) {
+    let h = Number(merOnlyMatch[1]);
+    const mer = merOnlyMatch[2].toLowerCase();
+    if (h >= 1 && h <= 12) {
+      if (mer === 'pm' && h < 12) h += 12;
+      if (mer === 'am' && h === 12) h = 0;
+      return `${String(h).padStart(2, '0')}:00`;
+    }
+  }
+
+  return '09:00';
+}
+
+export function computeLocalFireAtMs(dateIso: string, hhmm: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return 0;
+  const match = /^(\d{2}):(\d{2})$/.exec(hhmm.trim());
+  if (!match) return 0;
+  const [y, m, d] = dateIso.split('-').map(Number);
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return 0;
+  return new Date(y, m - 1, d, hh, mm, 0, 0).getTime();
+}

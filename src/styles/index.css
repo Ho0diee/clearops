@@ -1264,6 +1264,13 @@ html.is-dark-screen .tt-tab-count {
   font-size: 16px;
 }
 
+.tt-goal-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
 .tt-goal-repeat-badge {
   display: inline-flex;
   align-self: flex-start;
@@ -1272,6 +1279,19 @@ html.is-dark-screen .tt-tab-count {
   color: #fbbf24;
   background: rgba(245, 158, 11, 0.12);
   border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.tt-goal-notify-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28);
   border-radius: 999px;
   padding: 2px 8px;
 }
@@ -1397,6 +1417,62 @@ html.is-dark-screen .tt-tab-count {
 .tt-goal-apply-btn:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+.tt-goal-notify-panel {
+  border-top: 1px solid #27272a;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tt-goal-notify-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tt-goal-time-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #3f3f46;
+  background: #0f0f10;
+  color: #f4f4f5;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  color-scheme: dark;
+}
+
+.tt-goal-push-enable-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.12);
+  color: #7dd3fc;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tt-goal-push-enable-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tt-goal-push-hint {
+  margin: 0;
+  font-size: 12px;
+  color: #a1a1aa;
+  line-height: 1.4;
 }
 
 .tt-goals-action-row {

@@ -6,15 +6,21 @@ import { TrackPage } from './components/TrackPage';
 import { TimelinePage } from './components/TimelinePage';
 import { MorningNotesPage, type MorningDayOffset } from './components/MorningNotesPage';
 import { getLocalDateIso } from './utils/time';
+import { syncExistingPushSubscription } from './utils/pushClient';
 
 type PageTab = 'track' | 'timeline' | 'morning';
 
-function parseInitialRoute(): { tab: PageTab; day?: MorningDayOffset } {
+function parseInitialRoute(): {
+  tab: PageTab;
+  day?: MorningDayOffset;
+  date?: string;
+} {
   if (typeof window === 'undefined') return { tab: 'track' };
   try {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
     const dayParam = params.get('day');
+    const dateParam = params.get('date');
     const tab: PageTab =
       tabParam === 'morning' || tabParam === 'goals'
         ? 'morning'
@@ -25,7 +31,9 @@ function parseInitialRoute(): { tab: PageTab; day?: MorningDayOffset } {
       dayParam === 'yesterday' || dayParam === 'today' || dayParam === 'tomorrow'
         ? dayParam
         : undefined;
-    return { tab, day };
+    const date =
+      dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : undefined;
+    return { tab, day, date };
   } catch {
     return { tab: 'track' };
   }
@@ -37,7 +45,14 @@ export const App: React.FC = () => {
   const [morningInitialDay, setMorningInitialDay] = useState<MorningDayOffset | undefined>(
     initialRoute.day
   );
+  const [morningInitialDate, setMorningInitialDate] = useState<string | undefined>(
+    initialRoute.date
+  );
   const wakeLock = useWakeLock();
+
+  useEffect(() => {
+    void syncExistingPushSubscription();
+  }, []);
 
   useEffect(() => {
     const isDark = page === 'morning';
@@ -100,6 +115,7 @@ export const App: React.FC = () => {
     updateDayGoalText,
     deleteDayGoal,
     setDayGoalRecurrence,
+    setDayGoalNotification,
     reorderDayGoals,
     reorderDayGoalsByIds,
     setDayGoalGroup,
@@ -148,6 +164,7 @@ export const App: React.FC = () => {
         ) : (
           <MorningNotesPage
             initialDay={morningInitialDay}
+            initialDate={morningInitialDate}
             morningNotes={state.morningNotes}
             dayGoals={state.dayGoals}
             onChangeNote={setMorningNote}
@@ -156,6 +173,7 @@ export const App: React.FC = () => {
             onUpdateDayGoalText={updateDayGoalText}
             onDeleteDayGoal={deleteDayGoal}
             onSetDayGoalRecurrence={setDayGoalRecurrence}
+            onSetDayGoalNotification={setDayGoalNotification}
             onReorderDayGoals={reorderDayGoals}
             onReorderDayGoalsByIds={reorderDayGoalsByIds}
             onSetDayGoalGroup={setDayGoalGroup}
@@ -190,6 +208,7 @@ export const App: React.FC = () => {
             className={`tt-tab ${page === 'morning' ? 'is-active' : ''}`}
             onClick={() => {
               setMorningInitialDay(undefined);
+              setMorningInitialDate(undefined);
               setPage('morning');
             }}
           >

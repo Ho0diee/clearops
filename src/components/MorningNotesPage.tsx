@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -22,17 +23,25 @@ import {
   addDaysIso,
   formatChipDay,
   formatCleanDate,
+  formatHhMmTo12Hour,
   getDateRangeInclusive,
   getDayOfWeek,
   getLocalDateIso,
   getNextSundayIso,
+  inferDefaultNotifyTimeFromText,
 } from '../utils/time';
+import {
+  enableMorningPush,
+  getPushStatus,
+  type PushStatusInfo,
+} from '../utils/pushClient';
 
 export type MorningDayOffset = 'yesterday' | 'today' | 'tomorrow';
 type ComposerMode = 'none' | 'draft' | 'add';
 
 interface MorningNotesPageProps {
   initialDay?: MorningDayOffset;
+  initialDate?: string;
   morningNotes: Record<string, string>;
   dayGoals: Record<string, DayGoalItem[]>;
   onChangeNote: (dateIso: string, text: string) => void;
@@ -47,6 +56,11 @@ interface MorningNotesPageProps {
     dateIso: string,
     goalId: string,
     recurrence: GoalRecurrence,
+  ) => void;
+  onSetDayGoalNotification: (
+    dateIso: string,
+    goalId: string,
+    notifyAt: string | undefined,
   ) => void;
   onReorderDayGoals: (dateIso: string, fromIndex: number, toIndex: number) => void;
   onReorderDayGoalsByIds: (dateIso: string, orderedIds: string[]) => void;
@@ -171,6 +185,7 @@ function getDarkGroupTheme(
 
 export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   initialDay,
+  initialDate,
   morningNotes,
   dayGoals,
   onChangeNote,
@@ -179,6 +194,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   onUpdateDayGoalText,
   onDeleteDayGoal,
   onSetDayGoalRecurrence,
+  onSetDayGoalNotification,
   onReorderDayGoals,
   onReorderDayGoalsByIds,
   onSetDayGoalGroup,
@@ -190,6 +206,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const nextSundayIso = useMemo(() => getNextSundayIso(todayIso), [todayIso]);
 
   const [selectedDate, setSelectedDate] = useState<string>(() => {
+    if (initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)) return initialDate;
     if (initialDay === 'tomorrow') return addDaysIso(todayIso, 1);
     if (initialDay === 'yesterday') return addDaysIso(todayIso, -1);
     if (initialDay === 'today') return todayIso;
@@ -202,6 +219,11 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [editingGoalText, setEditingGoalText] = useState('');
   const [openRepeatGoalId, setOpenRepeatGoalId] = useState<string | null>(null);
   const [openGroupGoalId, setOpenGroupGoalId] = useState<string | null>(null);
+  const [openNotifyGoalId, setOpenNotifyGoalId] = useState<string | null>(null);
+  const [notifyTimeDraft, setNotifyTimeDraft] = useState('09:00');
+  const [pushStatus, setPushStatus] = useState<PushStatusInfo | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMessage, setPushMessage] = useState<string | null>(null);
   const [groupDraftInput, setGroupDraftInput] = useState('');
   const [renamingGroupName, setRenamingGroupName] = useState<string | null>(null);
   const [renamingGroupDraft, setRenamingGroupDraft] = useState('');
@@ -229,14 +251,16 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   };
 
   useEffect(() => {
-    if (initialDay === 'tomorrow') {
+    if (initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)) {
+      setSelectedDate(initialDate);
+    } else if (initialDay === 'tomorrow') {
       setSelectedDate(addDaysIso(todayIso, 1));
     } else if (initialDay === 'yesterday') {
       setSelectedDate(addDaysIso(todayIso, -1));
     } else if (initialDay === 'today') {
       setSelectedDate(todayIso);
     }
-  }, [initialDay, todayIso]);
+  }, [initialDate, initialDay, todayIso]);
 
   const weekDates = useMemo(
     () => getDateRangeInclusive(todayIso, nextSundayIso),
@@ -321,6 +345,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     setComposerMode('none');
     setOpenRepeatGoalId(null);
     setOpenGroupGoalId(null);
+    setOpenNotifyGoalId(null);
     setRenamingGroupName(null);
     setEditingGoalId(null);
     setPolishError(null);
@@ -337,6 +362,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
 
   const handleOpenRepeatPicker = (goal: DayGoalItem) => {
     setOpenGroupGoalId(null);
+    setOpenNotifyGoalId(null);
     if (openRepeatGoalId === goal.id) {
       setOpenRepeatGoalId(null);
       return;
@@ -351,12 +377,39 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
 
   const handleOpenGroupPicker = (goal: DayGoalItem) => {
     setOpenRepeatGoalId(null);
+    setOpenNotifyGoalId(null);
     if (openGroupGoalId === goal.id) {
       setOpenGroupGoalId(null);
       return;
     }
     setOpenGroupGoalId(goal.id);
     setGroupDraftInput('');
+  };
+
+  const handleOpenNotifyPicker = (goal: DayGoalItem) => {
+    setOpenRepeatGoalId(null);
+    setOpenGroupGoalId(null);
+    setPushMessage(null);
+    if (openNotifyGoalId === goal.id) {
+      setOpenNotifyGoalId(null);
+      return;
+    }
+    setOpenNotifyGoalId(goal.id);
+    setNotifyTimeDraft(goal.notifyAt || inferDefaultNotifyTimeFromText(goal.text));
+    void getPushStatus().then(setPushStatus).catch(() => {});
+  };
+
+  const handleEnablePushAlerts = async () => {
+    setPushBusy(true);
+    setPushMessage(null);
+    try {
+      const res = await enableMorningPush();
+      setPushMessage(res.message);
+      const nextStatus = await getPushStatus();
+      setPushStatus(nextStatus);
+    } finally {
+      setPushBusy(false);
+    }
   };
 
   const handleToggleCustomDay = (dayIndex: number) => {
@@ -549,6 +602,8 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       openRepeatGoalId === goal.id;
     const isRepeatOpen = openRepeatGoalId === goal.id;
     const isGroupOpen = openGroupGoalId === goal.id;
+    const isNotifyOpen = openNotifyGoalId === goal.id;
+    const isNotifyActive = Boolean(goal.notifyAt) || isNotifyOpen;
     const isEditing = editingGoalId === goal.id;
     const isDragging = draggingGoalId === goal.id;
 
@@ -610,7 +665,17 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                 <span className="tt-goal-text">{goal.text}</span>
               </button>
             )}
-            {badge && <span className="tt-goal-repeat-badge">{badge}</span>}
+            {(badge || goal.notifyAt) && (
+              <div className="tt-goal-badges">
+                {badge && <span className="tt-goal-repeat-badge">{badge}</span>}
+                {goal.notifyAt && (
+                  <span className="tt-goal-notify-badge">
+                    <Bell size={10} />
+                    <span>{formatHhMmTo12Hour(goal.notifyAt)}</span>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="tt-goal-actions">
@@ -631,6 +696,14 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
               aria-label="Repeat goal"
             >
               <Repeat size={15} />
+            </button>
+            <button
+              type="button"
+              className={`tt-goal-icon-btn ${isNotifyActive ? 'is-active' : ''}`}
+              onClick={() => handleOpenNotifyPicker(goal)}
+              aria-label="Set notification"
+            >
+              <Bell size={15} />
             </button>
             <button
               type="button"
@@ -777,6 +850,73 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                 Apply
               </button>
             </div>
+          </div>
+        )}
+
+        {isNotifyOpen && (
+          <div className="tt-goal-notify-panel">
+            <form
+              className="tt-goal-notify-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!/^\d{2}:\d{2}$/.test(notifyTimeDraft)) return;
+                onSetDayGoalNotification(selectedDate, goal.id, notifyTimeDraft);
+                setOpenNotifyGoalId(null);
+              }}
+            >
+              <input
+                type="time"
+                className="tt-goal-time-input"
+                value={notifyTimeDraft}
+                onChange={(e) => setNotifyTimeDraft(e.target.value)}
+                aria-label="Notification time"
+              />
+              <button
+                type="submit"
+                className="tt-goal-apply-btn"
+                disabled={!/^\d{2}:\d{2}$/.test(notifyTimeDraft)}
+              >
+                Set
+              </button>
+              {goal.notifyAt && (
+                <button
+                  type="button"
+                  className="tt-goal-off-btn"
+                  onClick={() => {
+                    onSetDayGoalNotification(selectedDate, goal.id, undefined);
+                    setOpenNotifyGoalId(null);
+                  }}
+                >
+                  Off
+                </button>
+              )}
+            </form>
+
+            {pushStatus?.state === 'ready' && (
+              <button
+                type="button"
+                className="tt-goal-push-enable-btn"
+                disabled={pushBusy}
+                onClick={() => void handleEnablePushAlerts()}
+              >
+                <Bell size={13} />
+                <span>{pushBusy ? 'Enabling alerts...' : 'Enable push alerts on this device'}</span>
+              </button>
+            )}
+
+            {pushStatus?.state === 'ios-needs-homescreen' && (
+              <p className="tt-goal-push-hint">
+                Tap Share &rarr; Add to Home Screen on iPhone to receive background alerts.
+              </p>
+            )}
+
+            {pushStatus?.state === 'denied' && (
+              <p className="tt-goal-push-hint">
+                Notifications are blocked in browser settings for this site.
+              </p>
+            )}
+
+            {pushMessage && <p className="tt-goal-push-hint">{pushMessage}</p>}
           </div>
         )}
       </div>

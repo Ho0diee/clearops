@@ -18,6 +18,7 @@ import {
   makeGoalId,
 } from '../utils/goalRecurrence.js';
 import {
+  computeLocalFireAtMs,
   formatDurationBrief,
   formatShortTime,
   getLocalDateIso,
@@ -127,6 +128,14 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
                 : undefined,
             seriesId: typeof item.seriesId === 'string' && item.seriesId ? item.seriesId : undefined,
             recurrence: item.recurrence,
+            notifyAt:
+              typeof item.notifyAt === 'string' && /^\d{2}:\d{2}$/.test(item.notifyAt)
+                ? item.notifyAt
+                : undefined,
+            notifyToken:
+              typeof item.notifyToken === 'string' && item.notifyToken
+                ? item.notifyToken
+                : undefined,
             createdAtMs: typeof item.createdAtMs === 'number' ? item.createdAtMs : 0,
           }))
           .filter((item) => item.text.length > 0);
@@ -327,6 +336,31 @@ export function stopTimerTransition(
     },
     addedEntries,
   };
+}
+
+interface ScheduleGoalItemPayload {
+  dateIso: string;
+  goalId: string;
+  notifyAt: string;
+  notifyToken: string;
+  fireAtMs: number;
+}
+
+async function scheduleGoalNotificationsOnServer(
+  items: ScheduleGoalItemPayload[]
+): Promise<void> {
+  const now = Date.now();
+  const futureItems = items.filter((item) => item.fireAtMs > now - 30_000);
+  if (futureItems.length === 0) return;
+  try {
+    await fetch('/api/push/schedule-goal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: futureItems }),
+    });
+  } catch {
+    /* ignore offline scheduling fallback */
+  }
 }
 
 export function useTrackerStore() {
@@ -1017,6 +1051,7 @@ export function useTrackerStore() {
       const prevGoals = stateRef.current.dayGoals;
       const nowMs = Date.now();
       const todayIso = getLocalDateIso(nowMs);
+      const sourceGoal = (prevGoals[dateIso] || []).find((g) => g.id === goalId);
       const nextGoals = applyGoalRecurrenceToMap(
         prevGoals,
         dateIso,
@@ -1025,14 +1060,47 @@ export function useTrackerStore() {
         nowMs,
         todayIso
       );
-      updateState(
-        (prev) => ({
-          ...prev,
-          dayGoals: nextGoals,
-          updatedAtMs: nowMs,
-        }),
-        true
-      );
+      const nextState: TrackerState = {
+        ...stateRef.current,
+        dayGoals: nextGoals,
+        updatedAtMs: nowMs,
+      };
+      stateRef.current = nextState;
+      saveLocalState(nextState);
+      setState(nextState);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+      const pushPromise = pushToCloud(nextState);
+
+      if (sourceGoal?.notifyAt && sourceGoal.notifyToken) {
+        const updatedGoal = (nextGoals[dateIso] || []).find((g) => g.id === goalId);
+        const seriesId = updatedGoal?.seriesId;
+        const toSchedule: ScheduleGoalItemPayload[] = [];
+        for (const [d, list] of Object.entries(nextGoals)) {
+          if (d < todayIso && d !== dateIso) continue;
+          for (const item of list) {
+            const matches =
+              (d === dateIso && item.id === goalId) ||
+              Boolean(seriesId && item.seriesId === seriesId);
+            if (matches && item.notifyAt && item.notifyToken) {
+              toSchedule.push({
+                dateIso: d,
+                goalId: item.id,
+                notifyAt: item.notifyAt,
+                notifyToken: item.notifyToken,
+                fireAtMs: computeLocalFireAtMs(d, item.notifyAt),
+              });
+            }
+          }
+        }
+        if (toSchedule.length > 0) {
+          void pushPromise.then(() => scheduleGoalNotificationsOnServer(toSchedule));
+        }
+      } else {
+        void pushPromise;
+      }
 
       const allDateKeys = new Set([
         ...Object.keys(prevGoals),
@@ -1044,7 +1112,7 @@ export function useTrackerStore() {
         }
       }
     },
-    [scheduleSheetSync, updateState]
+    [pushToCloud, scheduleSheetSync]
   );
 
   const renameCategory = useCallback(
@@ -1422,6 +1490,83 @@ export function useTrackerStore() {
     [pushToCloud, scheduleSheetSync]
   );
 
+  const setDayGoalNotification = useCallback(
+    async (dateIso: string, goalId: string, notifyAt: string | undefined) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      const cleanNotifyAt =
+        typeof notifyAt === 'string' && /^\d{2}:\d{2}$/.test(notifyAt.trim())
+          ? notifyAt.trim()
+          : undefined;
+      if (notifyAt !== undefined && !cleanNotifyAt) return;
+
+      const prev = stateRef.current;
+      const sourceList = prev.dayGoals[dateIso] || [];
+      const target = sourceList.find((g) => g.id === goalId);
+      if (!target) return;
+
+      const notifyToken = cleanNotifyAt
+        ? typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `nt_${crypto.randomUUID().slice(0, 10)}`
+          : `nt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+        : undefined;
+
+      const targetSeriesId = target.seriesId;
+      const nowMs = Date.now();
+      const todayIso = getLocalDateIso(nowMs);
+      const scheduledPayloads: ScheduleGoalItemPayload[] = [];
+      const nextDayGoals: Record<string, DayGoalItem[]> = {};
+
+      for (const [d, list] of Object.entries(prev.dayGoals)) {
+        const isEditable = d === dateIso || (Boolean(targetSeriesId) && d >= todayIso);
+        if (!isEditable) {
+          nextDayGoals[d] = list;
+          continue;
+        }
+        nextDayGoals[d] = list.map((g) => {
+          const matches =
+            (d === dateIso && g.id === goalId) ||
+            Boolean(targetSeriesId && g.seriesId === targetSeriesId);
+          if (!matches) return g;
+          const copy = { ...g };
+          if (cleanNotifyAt && notifyToken) {
+            copy.notifyAt = cleanNotifyAt;
+            copy.notifyToken = notifyToken;
+            scheduledPayloads.push({
+              dateIso: d,
+              goalId: g.id,
+              notifyAt: cleanNotifyAt,
+              notifyToken,
+              fireAtMs: computeLocalFireAtMs(d, cleanNotifyAt),
+            });
+          } else {
+            delete copy.notifyAt;
+            delete copy.notifyToken;
+          }
+          return copy;
+        });
+      }
+
+      const nextState: TrackerState = {
+        ...prev,
+        dayGoals: nextDayGoals,
+        updatedAtMs: nowMs,
+      };
+      stateRef.current = nextState;
+      saveLocalState(nextState);
+      setState(nextState);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+
+      await pushToCloud(nextState);
+      if (scheduledPayloads.length > 0) {
+        await scheduleGoalNotificationsOnServer(scheduledPayloads);
+      }
+    },
+    [pushToCloud]
+  );
+
   const setDayGoalGroupColor = useCallback(
     (groupName: string, colorId: string) => {
       const key = groupName.trim().toLowerCase();
@@ -1503,6 +1648,7 @@ export function useTrackerStore() {
     updateDayGoalText,
     deleteDayGoal,
     setDayGoalRecurrence,
+    setDayGoalNotification,
     reorderDayGoals,
     reorderDayGoalsByIds,
     setDayGoalGroup,
