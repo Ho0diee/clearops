@@ -1,5 +1,5 @@
 import { BlobNotFoundError, get, put } from '@vercel/blob';
-import type { TrackerState } from '../src/types/tracker.js';
+import type { TimeEntry, TrackerState } from '../src/types/tracker.js';
 import { backfillMissingSeriesGroups } from '../src/utils/goalRecurrence.js';
 
 const BLOB_PATH = 'timetrack/state-v1.json';
@@ -90,12 +90,45 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const existing = await readRemoteState();
-    const winning =
-      existing && (existing.updatedAtMs ?? 0) > (incoming.updatedAtMs ?? 0)
-        ? existing
-        : incoming;
+    let winning: TrackerState;
+    if (existing && (existing.updatedAtMs ?? 0) > (incoming.updatedAtMs ?? 0)) {
+      winning = existing;
+    } else if (
+      existing &&
+      (existing.entries?.length ?? 0) - (incoming.entries?.length ?? 0) >= 2
+    ) {
+      // Anti-clobber guard: a stale tab with fewer historical entries must not drop tracked history.
+      const byId = new Map<string, TimeEntry>();
+      for (const e of existing.entries) {
+        byId.set(e.id, e);
+      }
+      for (const e of incoming.entries) {
+        const prev = byId.get(e.id);
+        if (!prev || (e.updatedAtMs ?? 0) >= (prev.updatedAtMs ?? 0)) {
+          byId.set(e.id, e);
+        }
+      }
+      const mergedEntries = Array.from(byId.values()).sort((a, b) => a.startMs - b.startMs);
+      const existingMaxEntryMs = existing.entries.reduce(
+        (mx, e) => Math.max(mx, e.updatedAtMs || e.endMs || 0),
+        0
+      );
+      const incomingMaxEntryMs = incoming.entries.reduce(
+        (mx, e) => Math.max(mx, e.updatedAtMs || e.endMs || 0),
+        0
+      );
+      const catSet = new Set([...(incoming.categories || []), ...(existing.categories || [])]);
+      winning = {
+        ...incoming,
+        entries: mergedEntries,
+        categories: Array.from(catSet),
+        active: existingMaxEntryMs > incomingMaxEntryMs ? existing.active : incoming.active,
+      };
+    } else {
+      winning = incoming;
+    }
 
-    if (winning === incoming) {
+    if (winning !== existing) {
       await writeRemoteState(winning);
     }
 

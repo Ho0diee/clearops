@@ -381,6 +381,7 @@ export function useTrackerStore() {
   const authRef = useRef(sheetsAuth);
   authRef.current = sheetsAuth;
   const lastCatFetchMsRef = useRef(0);
+  const lastCloudPullMsRef = useRef(0);
   const pushTimerRef = useRef<number | null>(null);
   const sheetSyncTimersRef = useRef<Record<string, number>>({});
 
@@ -405,6 +406,25 @@ export function useTrackerStore() {
       }
     } catch {
       // Offline / local dev fallback
+    }
+  }, []);
+
+  const pullFromCloud = useCallback(async () => {
+    lastCloudPullMsRef.current = Date.now();
+    try {
+      const resp = await fetch('/api/timelog', { cache: 'no-store' });
+      if (!resp.ok) return;
+      const data = (await resp.json()) as { ok?: boolean; state?: Partial<TrackerState> | null };
+      if (data.ok && data.state) {
+        const migratedRemote = migrateTrackerState(data.state);
+        if (migratedRemote.updatedAtMs > stateRef.current.updatedAtMs) {
+          stateRef.current = migratedRemote;
+          saveLocalState(migratedRemote);
+          setState(migratedRemote);
+        }
+      }
+    } catch {
+      /* offline */
     }
   }, []);
 
@@ -476,7 +496,21 @@ export function useTrackerStore() {
 
         const loaded = data.categories;
         const nowMs = Date.now();
-        updateState((prev) => {
+        const prev = stateRef.current;
+        const sameCats =
+          prev.sheetUrl === urlToLoad &&
+          loaded.length === prev.categories.length &&
+          loaded.every((c, i) => c === prev.categories[i]);
+
+        if (sameCats) {
+          const syncedOnly: TrackerState = {
+            ...prev,
+            lastCategoriesSyncMs: nowMs,
+          };
+          stateRef.current = syncedOnly;
+          saveLocalState(syncedOnly);
+          setState(syncedOnly);
+        } else {
           let nextActive = prev.active;
           if (
             prev.active.mode === 'negative' &&
@@ -484,15 +518,32 @@ export function useTrackerStore() {
           ) {
             nextActive = { ...prev.active, draftCategory: loaded[0] };
           }
-          return {
+          const updated: TrackerState = {
             ...prev,
             sheetUrl: urlToLoad,
             categories: loaded,
             lastCategoriesSyncMs: nowMs,
             active: nextActive,
-            updatedAtMs: nowMs,
           };
-        }, true);
+          stateRef.current = updated;
+          saveLocalState(updated);
+          setState(updated);
+          if (!opts?.silentAuthError) {
+            await pullFromCloud();
+            const fresh = stateRef.current;
+            const withCats: TrackerState = {
+              ...fresh,
+              sheetUrl: urlToLoad,
+              categories: loaded,
+              lastCategoriesSyncMs: nowMs,
+              updatedAtMs: Math.max(nowMs, (fresh.updatedAtMs || 0) + 1),
+            };
+            stateRef.current = withCats;
+            saveLocalState(withCats);
+            setState(withCats);
+            void pushToCloud(withCats);
+          }
+        }
 
         return { ok: true, count: loaded.length };
       } catch {
@@ -505,7 +556,7 @@ export function useTrackerStore() {
         setCategoriesLoading(false);
       }
     },
-    [updateState]
+    [pullFromCloud, pushToCloud]
   );
 
   const syncDateToDataSheet = useCallback(
@@ -742,27 +793,35 @@ export function useTrackerStore() {
     };
   }, [pushToCloud, refreshCategories, syncDateToDataSheet]);
 
-  // Re-pull categories automatically on tab focus (throttled 60s) and every 2 minutes while active
+  // Re-pull cloud state and categories on tab focus / visibility restore
   useEffect(() => {
     const quietRefresh = () => {
       if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastCloudPullMsRef.current >= 5_000) {
+        void pullFromCloud();
+      }
       if (!authRef.current.connected) return;
       if (Date.now() - lastCatFetchMsRef.current < 60_000) return;
       void refreshCategories(stateRef.current.sheetUrl, { silentAuthError: true });
     };
 
     const intervalId = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && authRef.current.connected) {
-        void refreshCategories(stateRef.current.sheetUrl, { silentAuthError: true });
+      if (document.visibilityState === 'visible') {
+        void pullFromCloud();
+        if (authRef.current.connected) {
+          void refreshCategories(stateRef.current.sheetUrl, { silentAuthError: true });
+        }
       }
     }, 120_000);
 
     document.addEventListener('visibilitychange', quietRefresh);
+    window.addEventListener('focus', quietRefresh);
     return () => {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', quietRefresh);
+      window.removeEventListener('focus', quietRefresh);
     };
-  }, [refreshCategories]);
+  }, [pullFromCloud, refreshCategories]);
 
   const startTimer = useCallback(
     (category: string, task: string, notes: string) => {
