@@ -1221,33 +1221,66 @@ export function useTrackerStore() {
     (dateIso: string, goalId: string, group: string | undefined) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
       const cleanGroup = typeof group === 'string' && group.trim() ? group.trim() : undefined;
+      const prev = stateRef.current;
+      const sourceList = prev.dayGoals[dateIso] || [];
+      const target = sourceList.find((g) => g.id === goalId);
+      if (!target) return;
+
+      const targetSeriesId = target.seriesId;
+      const touchedDates = new Set<string>([dateIso]);
+      const nextDayGoals: Record<string, DayGoalItem[]> = {};
+
+      for (const [d, list] of Object.entries(prev.dayGoals)) {
+        if (d === dateIso) {
+          nextDayGoals[d] = list.map((g) => {
+            if (g.id !== goalId) return g;
+            const copy = { ...g };
+            if (cleanGroup) {
+              copy.group = cleanGroup;
+            } else {
+              delete copy.group;
+            }
+            return copy;
+          });
+        } else if (targetSeriesId && d > dateIso) {
+          let changed = false;
+          nextDayGoals[d] = list.map((g) => {
+            if (g.seriesId !== targetSeriesId) return g;
+            changed = true;
+            const copy = { ...g };
+            if (cleanGroup) {
+              copy.group = cleanGroup;
+            } else {
+              delete copy.group;
+            }
+            return copy;
+          });
+          if (changed) touchedDates.add(d);
+        } else {
+          nextDayGoals[d] = list;
+        }
+      }
+
       const nowMs = Date.now();
-      updateState(
-        (prev) => {
-          const list = prev.dayGoals[dateIso] || [];
-          return {
-            ...prev,
-            dayGoals: {
-              ...prev.dayGoals,
-              [dateIso]: list.map((g) => {
-                if (g.id !== goalId) return g;
-                const copy = { ...g };
-                if (cleanGroup) {
-                  copy.group = cleanGroup;
-                } else {
-                  delete copy.group;
-                }
-                return copy;
-              }),
-            },
-            updatedAtMs: nowMs,
-          };
-        },
-        true
-      );
-      scheduleSheetSync(dateIso, 0);
+      const nextState: TrackerState = {
+        ...prev,
+        dayGoals: nextDayGoals,
+        updatedAtMs: nowMs,
+      };
+      stateRef.current = nextState;
+      saveLocalState(nextState);
+      setState(nextState);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+      void pushToCloud(nextState);
+
+      for (const d of touchedDates) {
+        scheduleSheetSync(d, 0);
+      }
     },
-    [scheduleSheetSync, updateState]
+    [pushToCloud, scheduleSheetSync]
   );
 
   const renameDayGoalGroup = useCallback(
@@ -1259,34 +1292,73 @@ export function useTrackerStore() {
 
       const oldLower = oldTrim.toLowerCase();
       const newLower = newTrim.toLowerCase();
+      const prev = stateRef.current;
+      const sourceList = prev.dayGoals[dateIso] || [];
+      const seriesIdsInGroup = new Set<string>();
+      for (const g of sourceList) {
+        if (g.group && g.group.trim().toLowerCase() === oldLower && g.seriesId) {
+          seriesIdsInGroup.add(g.seriesId);
+        }
+      }
+
+      const touchedDates = new Set<string>();
+      const nextDayGoals: Record<string, DayGoalItem[]> = {};
+
+      for (const [d, list] of Object.entries(prev.dayGoals)) {
+        if (d === dateIso) {
+          let changed = false;
+          nextDayGoals[d] = list.map((g) => {
+            if (g.group && g.group.trim().toLowerCase() === oldLower) {
+              changed = true;
+              return { ...g, group: newTrim };
+            }
+            return g;
+          });
+          if (changed) touchedDates.add(d);
+        } else if (d > dateIso) {
+          let changed = false;
+          nextDayGoals[d] = list.map((g) => {
+            const matchesGroup = g.group && g.group.trim().toLowerCase() === oldLower;
+            const matchesSeries = Boolean(g.seriesId && seriesIdsInGroup.has(g.seriesId));
+            if (matchesGroup || matchesSeries) {
+              changed = true;
+              return { ...g, group: newTrim };
+            }
+            return g;
+          });
+          if (changed) touchedDates.add(d);
+        } else {
+          nextDayGoals[d] = list;
+        }
+      }
+
+      const nextColors = { ...prev.goalGroupColors };
+      if (nextColors[oldLower] && oldLower !== newLower) {
+        nextColors[newLower] = nextColors[oldLower];
+        delete nextColors[oldLower];
+      }
+
       const nowMs = Date.now();
-      updateState(
-        (prev) => {
-          const list = prev.dayGoals[dateIso] || [];
-          const nextColors = { ...prev.goalGroupColors };
-          if (nextColors[oldLower] && oldLower !== newLower) {
-            nextColors[newLower] = nextColors[oldLower];
-            delete nextColors[oldLower];
-          }
-          return {
-            ...prev,
-            dayGoals: {
-              ...prev.dayGoals,
-              [dateIso]: list.map((g) =>
-                g.group && g.group.trim().toLowerCase() === oldLower
-                  ? { ...g, group: newTrim }
-                  : g
-              ),
-            },
-            goalGroupColors: nextColors,
-            updatedAtMs: nowMs,
-          };
-        },
-        true
-      );
-      scheduleSheetSync(dateIso, 0);
+      const nextState: TrackerState = {
+        ...prev,
+        dayGoals: nextDayGoals,
+        goalGroupColors: nextColors,
+        updatedAtMs: nowMs,
+      };
+      stateRef.current = nextState;
+      saveLocalState(nextState);
+      setState(nextState);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+      void pushToCloud(nextState);
+
+      for (const d of touchedDates) {
+        scheduleSheetSync(d, 0);
+      }
     },
-    [scheduleSheetSync, updateState]
+    [pushToCloud, scheduleSheetSync]
   );
 
   const setDayGoalGroupColor = useCallback(
