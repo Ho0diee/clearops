@@ -1,5 +1,6 @@
 import { BlobNotFoundError, get, put } from '@vercel/blob';
 import type { TrackerState } from '../src/types/tracker.js';
+import { backfillMissingSeriesGroups } from '../src/utils/goalRecurrence.js';
 
 const BLOB_PATH = 'timetrack/state-v1.json';
 
@@ -82,6 +83,10 @@ export async function POST(request: Request): Promise<Response> {
         { ok: false, error: 'Missing valid state payload' },
         { status: 400, headers }
       );
+    }
+
+    if (incoming.dayGoals && typeof incoming.dayGoals === 'object') {
+      incoming.dayGoals = backfillMissingSeriesGroups(incoming.dayGoals);
     }
 
     const existing = await readRemoteState();
