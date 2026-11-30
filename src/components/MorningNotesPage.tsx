@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   FolderPlus,
   GripVertical,
   Pencil,
@@ -76,6 +78,67 @@ type GoalSection =
   | { kind: 'group'; key: string; groupName: string; items: IndexedGoal[] }
   | { kind: 'ungrouped'; key: string; items: IndexedGoal[] };
 
+interface DarkGroupTheme {
+  bg: string;
+  border: string;
+  accent: string;
+  title: string;
+}
+
+const DARK_GROUP_THEMES: DarkGroupTheme[] = [
+  {
+    bg: 'rgba(245, 158, 11, 0.08)',
+    border: 'rgba(245, 158, 11, 0.25)',
+    accent: '#f59e0b',
+    title: '#fbbf24',
+  },
+  {
+    bg: 'rgba(56, 189, 248, 0.08)',
+    border: 'rgba(56, 189, 248, 0.25)',
+    accent: '#38bdf8',
+    title: '#7dd3fc',
+  },
+  {
+    bg: 'rgba(52, 211, 153, 0.08)',
+    border: 'rgba(52, 211, 153, 0.25)',
+    accent: '#10b981',
+    title: '#6ee7b7',
+  },
+  {
+    bg: 'rgba(167, 139, 250, 0.09)',
+    border: 'rgba(167, 139, 250, 0.26)',
+    accent: '#a78bfa',
+    title: '#c4b5fd',
+  },
+  {
+    bg: 'rgba(251, 113, 133, 0.08)',
+    border: 'rgba(251, 113, 133, 0.25)',
+    accent: '#fb7185',
+    title: '#fda4af',
+  },
+  {
+    bg: 'rgba(45, 212, 191, 0.08)',
+    border: 'rgba(45, 212, 191, 0.25)',
+    accent: '#2dd4bf',
+    title: '#5eead4',
+  },
+  {
+    bg: 'rgba(251, 146, 60, 0.08)',
+    border: 'rgba(251, 146, 60, 0.25)',
+    accent: '#fb923c',
+    title: '#fdba74',
+  },
+];
+
+function getDarkGroupTheme(groupName: string): DarkGroupTheme {
+  const key = groupName.trim().toLowerCase();
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return DARK_GROUP_THEMES[hash % DARK_GROUP_THEMES.length];
+}
+
 export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   initialDay,
   morningNotes,
@@ -113,8 +176,22 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [polishing, setPolishing] = useState(false);
   const [polishError, setPolishError] = useState<string | null>(null);
   const [draggingGoalId, setDraggingGoalId] = useState<string | null>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const goalListRef = useRef<HTMLDivElement | null>(null);
   const draggingIndexRef = useRef<number | null>(null);
+
+  const toggleGroupCollapse = (groupKey: string) => {
+    const compound = `${selectedDate}::${groupKey}`;
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(compound)) {
+        next.delete(compound);
+      } else {
+        next.add(compound);
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (initialDay === 'tomorrow') {
@@ -689,8 +766,27 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                 const groupDone = section.items.filter((i) => i.goal.done).length;
                 const isRenaming = renamingGroupName === section.groupName;
 
+                const theme = getDarkGroupTheme(section.groupName);
+                const hasActiveGoalWork = section.items.some(
+                  ({ goal }) =>
+                    goal.id === editingGoalId ||
+                    goal.id === openRepeatGoalId ||
+                    goal.id === openGroupGoalId,
+                );
+                const isGroupCollapsed =
+                  !hasActiveGoalWork &&
+                  collapsedGroups.has(`${selectedDate}::${section.key}`);
+
                 return (
-                  <div key={section.key} className="tt-goal-group">
+                  <div
+                    key={section.key}
+                    className="tt-goal-group"
+                    style={{
+                      backgroundColor: theme.bg,
+                      borderColor: theme.border,
+                      borderLeftColor: theme.accent,
+                    }}
+                  >
                     <div className="tt-goal-group-head">
                       {isRenaming ? (
                         <div className="tt-goal-group-rename-row">
@@ -741,14 +837,28 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                         </div>
                       ) : (
                         <>
-                          <div className="tt-goal-group-left">
-                            <span className="tt-goal-group-title">
+                          <button
+                            type="button"
+                            className="tt-goal-group-toggle"
+                            style={{ color: theme.title }}
+                            onClick={() => toggleGroupCollapse(section.key)}
+                            aria-expanded={!isGroupCollapsed}
+                          >
+                            {isGroupCollapsed ? (
+                              <ChevronDown size={14} />
+                            ) : (
+                              <ChevronUp size={14} />
+                            )}
+                            <span
+                              className="tt-goal-group-title"
+                              style={{ color: theme.title }}
+                            >
                               {section.groupName}
                             </span>
                             <span className="tt-goal-group-count">
                               {groupDone}/{section.items.length}
                             </span>
-                          </div>
+                          </button>
                           <button
                             type="button"
                             className="tt-goal-icon-btn"
@@ -763,11 +873,13 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                         </>
                       )}
                     </div>
-                    <div className="tt-goal-group-items">
-                      {section.items.map(({ goal, flatIdx }) =>
-                        renderGoalCard(goal, flatIdx),
-                      )}
-                    </div>
+                    {!isGroupCollapsed && (
+                      <div className="tt-goal-group-items">
+                        {section.items.map(({ goal, flatIdx }) =>
+                          renderGoalCard(goal, flatIdx),
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}

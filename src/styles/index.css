@@ -1837,7 +1837,9 @@ html.is-dark-screen .tt-tab-count {
 
 /* Day Goal Groups */
 .tt-goal-group {
-  border: 1px solid #2e2e36;
+  border-width: 1px 1px 1px 3px;
+  border-style: solid;
+  border-color: #2e2e36;
   background: #141418;
   border-radius: 13px;
   padding: 9px;
@@ -1852,6 +1854,20 @@ html.is-dark-screen .tt-tab-count {
   justify-content: space-between;
   gap: 8px;
   padding: 2px 3px;
+}
+
+.tt-goal-group-toggle {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
 
 .tt-goal-group-left {
