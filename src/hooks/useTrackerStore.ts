@@ -12,7 +12,11 @@ import {
   type TimeEntry,
   type TrackerState,
 } from '../types/tracker.js';
-import { applyGoalRecurrenceToMap, makeGoalId } from '../utils/goalRecurrence.js';
+import {
+  applyGoalRecurrenceToMap,
+  backfillMissingSeriesGroups,
+  makeGoalId,
+} from '../utils/goalRecurrence.js';
 import {
   formatDurationBrief,
   formatShortTime,
@@ -174,7 +178,7 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     entries,
     active,
     morningNotes,
-    dayGoals,
+    dayGoals: backfillMissingSeriesGroups(dayGoals),
     goalGroupColors,
     morningReminders,
     updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : 0,

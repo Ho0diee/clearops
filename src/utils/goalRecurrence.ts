@@ -107,3 +107,41 @@ export function applyGoalRecurrenceToMap(
 
   return nextMap;
 }
+
+/**
+ * Self-healing migration: if any goal in a recurring series has a folder `group`
+ * on an earlier date while future occurrences of the same `seriesId` are missing
+ * their `group`, propagate it forward.
+ */
+export function backfillMissingSeriesGroups(
+  dayGoals: Record<string, DayGoalItem[]>,
+): Record<string, DayGoalItem[]> {
+  const sortedDates = Object.keys(dayGoals).sort();
+  const groupBySeries = new Map<string, string>();
+  for (const d of sortedDates) {
+    for (const g of dayGoals[d]) {
+      if (g.seriesId && g.group && g.group.trim() && !groupBySeries.has(g.seriesId)) {
+        groupBySeries.set(g.seriesId, g.group.trim());
+      }
+    }
+  }
+  if (groupBySeries.size === 0) return dayGoals;
+
+  let anyChanged = false;
+  const next: Record<string, DayGoalItem[]> = {};
+  for (const d of sortedDates) {
+    const items = dayGoals[d];
+    let listChanged = false;
+    const mapped = items.map((g) => {
+      if (!g.group && g.seriesId && groupBySeries.has(g.seriesId)) {
+        listChanged = true;
+        anyChanged = true;
+        return { ...g, group: groupBySeries.get(g.seriesId) };
+      }
+      return g;
+    });
+    next[d] = listChanged ? mapped : items;
+  }
+
+  return anyChanged ? next : dayGoals;
+}
