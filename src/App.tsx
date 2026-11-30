@@ -100,6 +100,7 @@ export const App: React.FC = () => {
     updateDayGoalText,
     deleteDayGoal,
     setDayGoalRecurrence,
+    reorderDayGoals,
     renameCategory,
     renameSubcategory,
     updateMorningReminders,
@@ -153,6 +154,7 @@ export const App: React.FC = () => {
             onUpdateDayGoalText={updateDayGoalText}
             onDeleteDayGoal={deleteDayGoal}
             onSetDayGoalRecurrence={setDayGoalRecurrence}
+            onReorderDayGoals={reorderDayGoals}
             onUpdateReminders={updateMorningReminders}
           />
         )}

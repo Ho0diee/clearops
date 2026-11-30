@@ -1143,6 +1143,48 @@ export function useTrackerStore() {
     [pushToCloud, scheduleSheetSync]
   );
 
+  const reorderDayGoals = useCallback(
+    (dateIso: string, fromIndex: number, toIndex: number) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      if (fromIndex === toIndex) return;
+      const prev = stateRef.current;
+      const list = prev.dayGoals[dateIso];
+      if (!list || list.length < 2) return;
+      if (
+        fromIndex < 0 ||
+        fromIndex >= list.length ||
+        toIndex < 0 ||
+        toIndex >= list.length
+      ) {
+        return;
+      }
+
+      const nextList = [...list];
+      const [moved] = nextList.splice(fromIndex, 1);
+      nextList.splice(toIndex, 0, moved);
+
+      const nowMs = Date.now();
+      const nextState: TrackerState = {
+        ...prev,
+        dayGoals: {
+          ...prev.dayGoals,
+          [dateIso]: nextList,
+        },
+        updatedAtMs: nowMs,
+      };
+      stateRef.current = nextState;
+      saveLocalState(nextState);
+      setState(nextState);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+      void pushToCloud(nextState);
+      scheduleSheetSync(dateIso, 0);
+    },
+    [pushToCloud, scheduleSheetSync]
+  );
+
   const updateMorningReminders = useCallback(
     (patch: Partial<MorningReminderSettings>) => {
       const nowMs = Date.now();
@@ -1203,6 +1245,7 @@ export function useTrackerStore() {
     updateDayGoalText,
     deleteDayGoal,
     setDayGoalRecurrence,
+    reorderDayGoals,
     renameCategory,
     renameSubcategory,
     updateMorningReminders,

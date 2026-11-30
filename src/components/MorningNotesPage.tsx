@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   BellOff,
   Check,
   ChevronLeft,
   ChevronRight,
+  GripVertical,
   Plus,
   Repeat,
   Sparkles,
@@ -48,6 +49,7 @@ interface MorningNotesPageProps {
     goalId: string,
     recurrence: GoalRecurrence,
   ) => void;
+  onReorderDayGoals: (dateIso: string, fromIndex: number, toIndex: number) => void;
   onUpdateReminders: (patch: Partial<MorningReminderSettings>) => void;
 }
 
@@ -77,6 +79,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   onUpdateDayGoalText,
   onDeleteDayGoal,
   onSetDayGoalRecurrence,
+  onReorderDayGoals,
   onUpdateReminders,
 }) => {
   const todayIso = getLocalDateIso();
@@ -97,6 +100,9 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [customRepeatDays, setCustomRepeatDays] = useState<number[]>([]);
   const [polishing, setPolishing] = useState(false);
   const [polishError, setPolishError] = useState<string | null>(null);
+  const [draggingGoalId, setDraggingGoalId] = useState<string | null>(null);
+  const goalListRef = useRef<HTMLDivElement | null>(null);
+  const draggingIndexRef = useRef<number | null>(null);
 
   const [pushStatus, setPushStatus] = useState<PushStatusInfo>({
     state: 'ready',
@@ -195,6 +201,62 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       onUpdateDayGoalText(selectedDate, goalId, trimmed);
     }
     setEditingGoalId(null);
+  };
+
+  const handleGoalDragStart = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    goalId: string,
+    index: number,
+  ) => {
+    if (goalsForDay.length < 2) return;
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    draggingIndexRef.current = index;
+    setDraggingGoalId(goalId);
+  };
+
+  const handleGoalDragMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const fromIdx = draggingIndexRef.current;
+    const listEl = goalListRef.current;
+    if (fromIdx === null || !listEl) return;
+
+    const children = Array.from(listEl.children) as HTMLElement[];
+    if (children.length < 2) return;
+
+    let targetIdx = fromIdx;
+    for (let i = 0; i < children.length; i += 1) {
+      const rect = children[i].getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      if (i < fromIdx && e.clientY < midY) {
+        targetIdx = i;
+        break;
+      }
+      if (i > fromIdx && e.clientY > midY) {
+        targetIdx = i;
+      }
+    }
+
+    if (targetIdx !== fromIdx) {
+      draggingIndexRef.current = targetIdx;
+      onReorderDayGoals(selectedDate, fromIdx, targetIdx);
+    }
+  };
+
+  const handleGoalDragEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (draggingIndexRef.current === null) return;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      /* ignore */
+    }
+    draggingIndexRef.current = null;
+    setDraggingGoalId(null);
   };
 
   const handlePolishNotes = async () => {
@@ -324,18 +386,34 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
               <strong>Add Goal</strong> directly.
             </div>
           ) : (
-            <div className="tt-goals-list">
-              {goalsForDay.map((goal) => {
+            <div className="tt-goals-list" ref={goalListRef}>
+              {goalsForDay.map((goal, idx) => {
                 const badge = formatRecurrenceBadge(goal.recurrence);
                 const isRepeatOpen = openRepeatGoalId === goal.id;
                 const isEditing = editingGoalId === goal.id;
+                const isDragging = draggingGoalId === goal.id;
 
                 return (
                   <div
                     key={goal.id}
-                    className={`tt-goal-item ${goal.done ? 'is-done' : ''}`}
+                    className={`tt-goal-item ${goal.done ? 'is-done' : ''} ${
+                      isDragging ? 'is-dragging' : ''
+                    }`}
                   >
                     <div className="tt-goal-row">
+                      {goalsForDay.length > 1 && (
+                        <button
+                          type="button"
+                          className="tt-goal-drag-handle"
+                          aria-label="Drag to reorder goal"
+                          onPointerDown={(e) => handleGoalDragStart(e, goal.id, idx)}
+                          onPointerMove={handleGoalDragMove}
+                          onPointerUp={handleGoalDragEnd}
+                          onPointerCancel={handleGoalDragEnd}
+                        >
+                          <GripVertical size={15} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={`tt-goal-check ${goal.done ? 'is-checked' : ''}`}
