@@ -207,13 +207,13 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [polishing, setPolishing] = useState(false);
   const [polishError, setPolishError] = useState<string | null>(null);
   const [draggingGoalId, setDraggingGoalId] = useState<string | null>(null);
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const goalListRef = useRef<HTMLDivElement | null>(null);
   const draggingIndexRef = useRef<number | null>(null);
 
   const toggleGroupCollapse = (groupKey: string) => {
     const compound = `${selectedDate}::${groupKey}`;
-    setCollapsedGroups((prev) => {
+    setExpandedGroups((prev) => {
       const next = new Set(prev);
       if (next.has(compound)) {
         next.delete(compound);
@@ -806,7 +806,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                 );
                 const isGroupCollapsed =
                   !hasActiveGoalWork &&
-                  collapsedGroups.has(`${selectedDate}::${section.key}`);
+                  !expandedGroups.has(`${selectedDate}::${section.key}`);
 
                 return (
                   <div
