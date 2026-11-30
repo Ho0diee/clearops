@@ -101,6 +101,7 @@ export const App: React.FC = () => {
     deleteDayGoal,
     setDayGoalRecurrence,
     reorderDayGoals,
+    reorderDayGoalsByIds,
     setDayGoalGroup,
     renameDayGoalGroup,
     setDayGoalGroupColor,
@@ -156,6 +157,7 @@ export const App: React.FC = () => {
             onDeleteDayGoal={deleteDayGoal}
             onSetDayGoalRecurrence={setDayGoalRecurrence}
             onReorderDayGoals={reorderDayGoals}
+            onReorderDayGoalsByIds={reorderDayGoalsByIds}
             onSetDayGoalGroup={setDayGoalGroup}
             onRenameDayGoalGroup={renameDayGoalGroup}
             goalGroupColors={state.goalGroupColors}

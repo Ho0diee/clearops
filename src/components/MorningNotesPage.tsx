@@ -49,6 +49,7 @@ interface MorningNotesPageProps {
     recurrence: GoalRecurrence,
   ) => void;
   onReorderDayGoals: (dateIso: string, fromIndex: number, toIndex: number) => void;
+  onReorderDayGoalsByIds: (dateIso: string, orderedIds: string[]) => void;
   onSetDayGoalGroup: (
     dateIso: string,
     goalId: string,
@@ -179,6 +180,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   onDeleteDayGoal,
   onSetDayGoalRecurrence,
   onReorderDayGoals,
+  onReorderDayGoalsByIds,
   onSetDayGoalGroup,
   onRenameDayGoalGroup,
   goalGroupColors,
@@ -207,9 +209,11 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [polishing, setPolishing] = useState(false);
   const [polishError, setPolishError] = useState<string | null>(null);
   const [draggingGoalId, setDraggingGoalId] = useState<string | null>(null);
+  const [draggingSectionKey, setDraggingSectionKey] = useState<string | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const goalListRef = useRef<HTMLDivElement | null>(null);
   const draggingIndexRef = useRef<number | null>(null);
+  const draggingSectionIndexRef = useRef<number | null>(null);
 
   const toggleGroupCollapse = (groupKey: string) => {
     const compound = `${selectedDate}::${groupKey}`;
@@ -425,6 +429,71 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     }
     draggingIndexRef.current = null;
     setDraggingGoalId(null);
+  };
+
+  const handleSectionDragStart = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    sectionKey: string,
+    sectionIdx: number,
+  ) => {
+    if (sections.length < 2) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    draggingSectionIndexRef.current = sectionIdx;
+    setDraggingSectionKey(sectionKey);
+  };
+
+  const handleSectionDragMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const fromIdx = draggingSectionIndexRef.current;
+    const listEl = goalListRef.current;
+    if (fromIdx === null || !listEl) return;
+
+    const sectionNodes = Array.from(
+      listEl.querySelectorAll<HTMLElement>(':scope > [data-section-index]'),
+    );
+    if (sectionNodes.length < 2) return;
+
+    let targetIdx = fromIdx;
+    for (const node of sectionNodes) {
+      const nodeIdx = Number(node.dataset.sectionIndex);
+      if (Number.isNaN(nodeIdx)) continue;
+      const rect = node.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      if (nodeIdx < fromIdx && e.clientY < midY) {
+        targetIdx = nodeIdx;
+        break;
+      }
+      if (nodeIdx > fromIdx && e.clientY > midY) {
+        targetIdx = nodeIdx;
+      }
+    }
+
+    if (targetIdx !== fromIdx && targetIdx >= 0 && targetIdx < sections.length) {
+      const nextSections = [...sections];
+      const [moved] = nextSections.splice(fromIdx, 1);
+      nextSections.splice(targetIdx, 0, moved);
+      const orderedIds = nextSections.flatMap((s) => s.items.map((i) => i.goal.id));
+      draggingSectionIndexRef.current = targetIdx;
+      onReorderDayGoalsByIds(selectedDate, orderedIds);
+    }
+  };
+
+  const handleSectionDragEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (draggingSectionIndexRef.current === null) return;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      /* ignore */
+    }
+    draggingSectionIndexRef.current = null;
+    setDraggingSectionKey(null);
   };
 
   const handlePolishNotes = async () => {
@@ -788,10 +857,14 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
             </div>
           ) : (
             <div className="tt-goals-list" ref={goalListRef}>
-              {sections.map((section) => {
+              {sections.map((section, sectionIdx) => {
                 if (section.kind === 'ungrouped') {
                   const entry = section.items[0];
-                  return renderGoalCard(entry.goal, entry.flatIdx);
+                  return (
+                    <div key={section.key} data-section-index={sectionIdx}>
+                      {renderGoalCard(entry.goal, entry.flatIdx)}
+                    </div>
+                  );
                 }
 
                 const groupDone = section.items.filter((i) => i.goal.done).length;
@@ -807,11 +880,13 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                 const isGroupCollapsed =
                   !hasActiveGoalWork &&
                   !expandedGroups.has(`${selectedDate}::${section.key}`);
+                const isSectionDragging = draggingSectionKey === section.key;
 
                 return (
                   <div
                     key={section.key}
-                    className="tt-goal-group"
+                    data-section-index={sectionIdx}
+                    className={`tt-goal-group ${isSectionDragging ? 'is-dragging' : ''}`}
                     style={{
                       backgroundColor: theme.bg,
                       borderColor: theme.border,
@@ -886,6 +961,22 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                         </div>
                       ) : (
                         <>
+                          {sections.length > 1 && (
+                            <button
+                              type="button"
+                              className="tt-group-drag-handle"
+                              style={{ color: theme.title }}
+                              aria-label={`Drag to reorder ${section.groupName}`}
+                              onPointerDown={(e) =>
+                                handleSectionDragStart(e, section.key, sectionIdx)
+                              }
+                              onPointerMove={handleSectionDragMove}
+                              onPointerUp={handleSectionDragEnd}
+                              onPointerCancel={handleSectionDragEnd}
+                            >
+                              <GripVertical size={15} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="tt-goal-group-toggle"

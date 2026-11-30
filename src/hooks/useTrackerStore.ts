@@ -1221,6 +1221,59 @@ export function useTrackerStore() {
     [pushToCloud, scheduleSheetSync]
   );
 
+  const reorderDayGoalsByIds = useCallback(
+    (dateIso: string, orderedIds: string[]) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      const prev = stateRef.current;
+      const list = prev.dayGoals[dateIso];
+      if (!list || list.length < 2 || orderedIds.length === 0) return;
+
+      const byId = new Map<string, DayGoalItem>();
+      for (const item of list) {
+        byId.set(item.id, item);
+      }
+
+      const nextList: DayGoalItem[] = [];
+      const seen = new Set<string>();
+      for (const id of orderedIds) {
+        const found = byId.get(id);
+        if (found && !seen.has(id)) {
+          seen.add(id);
+          nextList.push(found);
+        }
+      }
+      for (const item of list) {
+        if (!seen.has(item.id)) {
+          nextList.push(item);
+        }
+      }
+
+      if (nextList.length === list.length && nextList.every((g, i) => g.id === list[i].id)) {
+        return;
+      }
+
+      const nowMs = Date.now();
+      const nextState: TrackerState = {
+        ...prev,
+        dayGoals: {
+          ...prev.dayGoals,
+          [dateIso]: nextList,
+        },
+        updatedAtMs: nowMs,
+      };
+      stateRef.current = nextState;
+      saveLocalState(nextState);
+      setState(nextState);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+      void pushToCloud(nextState);
+      scheduleSheetSync(dateIso, 0);
+    },
+    [pushToCloud, scheduleSheetSync]
+  );
+
   const setDayGoalGroup = useCallback(
     (dateIso: string, goalId: string, group: string | undefined) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
@@ -1447,6 +1500,7 @@ export function useTrackerStore() {
     deleteDayGoal,
     setDayGoalRecurrence,
     reorderDayGoals,
+    reorderDayGoalsByIds,
     setDayGoalGroup,
     renameDayGoalGroup,
     setDayGoalGroupColor,

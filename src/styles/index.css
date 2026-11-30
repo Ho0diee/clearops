@@ -1846,14 +1846,42 @@ html.is-dark-screen .tt-tab-count {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.tt-goal-group.is-dragging {
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  transform: scale(1.01);
+  position: relative;
+  z-index: 3;
 }
 
 .tt-goal-group-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   padding: 2px 3px;
+}
+
+.tt-group-drag-handle {
+  touch-action: none;
+  cursor: grab;
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  margin-left: -4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.65;
+  user-select: none;
+}
+
+.tt-group-drag-handle:active {
+  cursor: grabbing;
+  opacity: 1;
 }
 
 .tt-goal-group-toggle {
