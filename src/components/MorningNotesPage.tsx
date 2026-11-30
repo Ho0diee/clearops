@@ -262,15 +262,24 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const existingGroups = useMemo(() => {
     const seen = new Set<string>();
     const list: string[] = [];
-    for (const g of goalsForDay) {
-      const grp = g.group?.trim();
-      if (grp && !seen.has(grp.toLowerCase())) {
-        seen.add(grp.toLowerCase());
-        list.push(grp);
+    const addFromList = (items: DayGoalItem[]) => {
+      for (const g of items) {
+        const grp = g.group?.trim();
+        if (grp && !seen.has(grp.toLowerCase())) {
+          seen.add(grp.toLowerCase());
+          list.push(grp);
+        }
+      }
+    };
+    addFromList(goalsForDay);
+    const otherDates = Object.keys(dayGoals).sort().reverse();
+    for (const d of otherDates) {
+      if (d !== selectedDate) {
+        addFromList(dayGoals[d] || []);
       }
     }
     return list;
-  }, [goalsForDay]);
+  }, [goalsForDay, dayGoals, selectedDate]);
 
   const sections = useMemo<GoalSection[]>(() => {
     const out: GoalSection[] = [];

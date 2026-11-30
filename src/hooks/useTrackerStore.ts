@@ -1016,12 +1016,14 @@ export function useTrackerStore() {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
       const prevGoals = stateRef.current.dayGoals;
       const nowMs = Date.now();
+      const todayIso = getLocalDateIso(nowMs);
       const nextGoals = applyGoalRecurrenceToMap(
         prevGoals,
         dateIso,
         goalId,
         recurrence,
-        nowMs
+        nowMs,
+        todayIso
       );
       updateState(
         (prev) => ({
@@ -1284,6 +1286,7 @@ export function useTrackerStore() {
       if (!target) return;
 
       const targetSeriesId = target.seriesId;
+      const todayIso = getLocalDateIso();
       const touchedDates = new Set<string>([dateIso]);
       const nextDayGoals: Record<string, DayGoalItem[]> = {};
 
@@ -1299,7 +1302,7 @@ export function useTrackerStore() {
             }
             return copy;
           });
-        } else if (targetSeriesId && d > dateIso) {
+        } else if (targetSeriesId && d >= todayIso) {
           let changed = false;
           nextDayGoals[d] = list.map((g) => {
             if (g.seriesId !== targetSeriesId) return g;
@@ -1358,6 +1361,7 @@ export function useTrackerStore() {
         }
       }
 
+      const todayIso = getLocalDateIso();
       const touchedDates = new Set<string>();
       const nextDayGoals: Record<string, DayGoalItem[]> = {};
 
@@ -1372,7 +1376,7 @@ export function useTrackerStore() {
             return g;
           });
           if (changed) touchedDates.add(d);
-        } else if (d > dateIso) {
+        } else if (d >= todayIso) {
           let changed = false;
           nextDayGoals[d] = list.map((g) => {
             const matchesGroup = g.group && g.group.trim().toLowerCase() === oldLower;

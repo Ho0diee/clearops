@@ -1,5 +1,5 @@
 import type { DayGoalItem, GoalRecurrence } from '../types/tracker.js';
-import { addDaysIso, getDateRangeInclusive, getDayOfWeek } from './time.js';
+import { addDaysIso, getDateRangeInclusive, getDayOfWeek, getLocalDateIso } from './time.js';
 
 export function makeGoalId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -17,10 +17,11 @@ export function makeSeriesId(): string {
 
 /**
  * Applies a recurrence rule (`none`, `daily-until-sunday`, or `custom-days`) to a goal on `sourceDateIso`:
- * - Sets `seriesId` & `recurrence` on the source goal.
- * - Clears any previous future occurrences (`date > sourceDateIso`) belonging to the same `seriesId`.
- * - Creates/updates occurrences for matching dates from `sourceDateIso + 1` through `recurrence.untilDate`,
- *   preserving `done` status if a matching `seriesId` item already existed on that future date.
+ * - Reconciles all occurrences belonging to the same `seriesId` across the editable window
+ *   (`>= minEditableDateIso` through `recurrence.untilDate`), both adding missing selected weekdays
+ *   and removing unchecked weekdays even when edited from a later day in the week.
+ * - Preserves past dates (`< minEditableDateIso`, except `sourceDateIso` itself) untouched.
+ * - Preserves `done` status and existing goal IDs per date when occurrences match.
  */
 export function applyGoalRecurrenceToMap(
   dayGoals: Record<string, DayGoalItem[]>,
@@ -28,6 +29,7 @@ export function applyGoalRecurrenceToMap(
   goalId: string,
   recurrence: GoalRecurrence,
   nowMs: number = Date.now(),
+  minEditableDateIso: string = getLocalDateIso(nowMs),
 ): Record<string, DayGoalItem[]> {
   const sourceList = dayGoals[sourceDateIso] || [];
   const sourceItem = sourceList.find((g) => g.id === goalId);
@@ -38,47 +40,55 @@ export function applyGoalRecurrenceToMap(
       ? sourceItem.seriesId
       : sourceItem.seriesId || makeSeriesId();
 
-  const existingDoneByDate = new Map<string, boolean>();
   const nextMap: Record<string, DayGoalItem[]> = {};
 
-  for (const [dateKey, items] of Object.entries(dayGoals)) {
-    if (dateKey === sourceDateIso) {
-      nextMap[dateKey] = items.map((g) =>
-        g.id === goalId
-          ? {
-              ...g,
-              seriesId: recurrence.kind === 'none' ? undefined : seriesId,
-              recurrence: recurrence.kind === 'none' ? undefined : recurrence,
-            }
-          : g,
-      );
-      continue;
-    }
+  if (recurrence.kind === 'none' || !seriesId) {
+    for (const [dateKey, items] of Object.entries(dayGoals)) {
+      if (dateKey === sourceDateIso) {
+        nextMap[dateKey] = items.map((g) =>
+          g.id === goalId
+            ? {
+                ...g,
+                seriesId: undefined,
+                recurrence: undefined,
+              }
+            : g,
+        );
+        continue;
+      }
 
-    if (dateKey > sourceDateIso && seriesId) {
-      const kept: DayGoalItem[] = [];
-      for (const item of items) {
-        if (item.seriesId === seriesId) {
-          existingDoneByDate.set(dateKey, item.done);
-        } else {
-          kept.push(item);
+      if (dateKey >= minEditableDateIso && seriesId) {
+        const kept = items.filter((item) => item.seriesId !== seriesId);
+        if (kept.length > 0) {
+          nextMap[dateKey] = kept;
+        }
+      } else if (items.length > 0) {
+        nextMap[dateKey] = [...items];
+      }
+    }
+    return nextMap;
+  }
+
+  const weekStart = addDaysIso(recurrence.untilDate, -6);
+  let windowStart: string;
+
+  if (recurrence.kind === 'custom-days') {
+    windowStart = weekStart > minEditableDateIso ? weekStart : minEditableDateIso;
+    if (sourceDateIso < windowStart) {
+      windowStart = sourceDateIso;
+    }
+  } else {
+    let earliestSeriesDate = sourceDateIso;
+    const minWindow = weekStart > minEditableDateIso ? weekStart : minEditableDateIso;
+    if (sourceItem.seriesId) {
+      for (const [dateKey, items] of Object.entries(dayGoals)) {
+        if (dateKey < minWindow || dateKey >= earliestSeriesDate) continue;
+        if (items.some((item) => item.seriesId === sourceItem.seriesId)) {
+          earliestSeriesDate = dateKey;
         }
       }
-      if (kept.length > 0) {
-        nextMap[dateKey] = kept;
-      }
-    } else if (items.length > 0) {
-      nextMap[dateKey] = [...items];
     }
-  }
-
-  if (recurrence.kind === 'none' || !seriesId) {
-    return nextMap;
-  }
-
-  const nextDay = addDaysIso(sourceDateIso, 1);
-  if (nextDay > recurrence.untilDate) {
-    return nextMap;
+    windowStart = earliestSeriesDate;
   }
 
   const normalizedDays =
@@ -86,9 +96,71 @@ export function applyGoalRecurrenceToMap(
       ? new Set(recurrence.days.filter((d) => d >= 0 && d <= 6))
       : null;
 
-  const targetDates = getDateRangeInclusive(nextDay, recurrence.untilDate);
+  const targetDates =
+    windowStart <= recurrence.untilDate
+      ? getDateRangeInclusive(windowStart, recurrence.untilDate)
+      : [];
+  const selectedDates = new Set<string>();
   for (const targetDate of targetDates) {
-    if (normalizedDays && !normalizedDays.has(getDayOfWeek(targetDate))) {
+    if (!normalizedDays || normalizedDays.has(getDayOfWeek(targetDate))) {
+      selectedDates.add(targetDate);
+    }
+  }
+
+  const populatedDates = new Set<string>();
+
+  for (const [dateKey, items] of Object.entries(dayGoals)) {
+    const isEditable = dateKey === sourceDateIso || dateKey >= minEditableDateIso;
+    if (!isEditable) {
+      if (items.length > 0) {
+        nextMap[dateKey] = [...items];
+      }
+      continue;
+    }
+
+    if (selectedDates.has(dateKey)) {
+      let replaced = false;
+      const updated: DayGoalItem[] = [];
+      for (const item of items) {
+        const isTarget =
+          (dateKey === sourceDateIso && item.id === goalId) ||
+          item.seriesId === seriesId;
+        if (isTarget) {
+          if (!replaced) {
+            replaced = true;
+            populatedDates.add(dateKey);
+            updated.push({
+              ...item,
+              text: sourceItem.text,
+              group: sourceItem.group,
+              seriesId,
+              recurrence,
+            });
+          }
+        } else {
+          updated.push(item);
+        }
+      }
+      if (updated.length > 0) {
+        nextMap[dateKey] = updated;
+      }
+      continue;
+    }
+
+    const kept = items.filter(
+      (item) =>
+        !(
+          (dateKey === sourceDateIso && item.id === goalId) ||
+          item.seriesId === seriesId
+        ),
+    );
+    if (kept.length > 0) {
+      nextMap[dateKey] = kept;
+    }
+  }
+
+  for (const targetDate of targetDates) {
+    if (!selectedDates.has(targetDate) || populatedDates.has(targetDate)) {
       continue;
     }
 
@@ -96,7 +168,7 @@ export function applyGoalRecurrenceToMap(
     const copy: DayGoalItem = {
       id: makeGoalId(),
       text: sourceItem.text,
-      done: existingDoneByDate.get(targetDate) ?? false,
+      done: false,
       group: sourceItem.group,
       seriesId,
       recurrence,
