@@ -5,11 +5,14 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  FolderPlus,
   GripVertical,
+  Pencil,
   Plus,
   Repeat,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import type {
   DayGoalItem,
@@ -40,7 +43,10 @@ interface MorningNotesPageProps {
   dayGoals: Record<string, DayGoalItem[]>;
   morningReminders: MorningReminderSettings;
   onChangeNote: (dateIso: string, text: string) => void;
-  onAddDayGoals: (dateIso: string, texts: string[]) => void;
+  onAddDayGoals: (
+    dateIso: string,
+    items: Array<string | { text: string; group?: string }>,
+  ) => void;
   onToggleDayGoal: (dateIso: string, goalId: string) => void;
   onUpdateDayGoalText: (dateIso: string, goalId: string, text: string) => void;
   onDeleteDayGoal: (dateIso: string, goalId: string) => void;
@@ -50,6 +56,12 @@ interface MorningNotesPageProps {
     recurrence: GoalRecurrence,
   ) => void;
   onReorderDayGoals: (dateIso: string, fromIndex: number, toIndex: number) => void;
+  onSetDayGoalGroup: (
+    dateIso: string,
+    goalId: string,
+    group: string | undefined,
+  ) => void;
+  onRenameDayGoalGroup: (dateIso: string, oldGroup: string, newGroup: string) => void;
   onUpdateReminders: (patch: Partial<MorningReminderSettings>) => void;
 }
 
@@ -57,16 +69,22 @@ const WEEKDAY_SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const;
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 function formatRecurrenceBadge(rec: GoalRecurrence | undefined): string | null {
-  if (!rec || rec.kind === 'none') return null;
-  if (rec.kind === 'daily-until-sunday') {
-    return 'Every day -> Sun';
-  }
+  if (!rec || rec.kind !== 'custom-days') return null;
   const names = [...rec.days]
     .sort((a, b) => a - b)
     .map((d) => WEEKDAY_LABELS[d] ?? '')
     .filter(Boolean);
   return names.length > 0 ? names.join(', ') : null;
 }
+
+interface IndexedGoal {
+  goal: DayGoalItem;
+  flatIdx: number;
+}
+
+type GoalSection =
+  | { kind: 'group'; key: string; groupName: string; items: IndexedGoal[] }
+  | { kind: 'ungrouped'; key: string; items: IndexedGoal[] };
 
 export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   initialDay,
@@ -80,6 +98,8 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   onDeleteDayGoal,
   onSetDayGoalRecurrence,
   onReorderDayGoals,
+  onSetDayGoalGroup,
+  onRenameDayGoalGroup,
   onUpdateReminders,
 }) => {
   const todayIso = getLocalDateIso();
@@ -97,6 +117,10 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [editingGoalText, setEditingGoalText] = useState('');
   const [openRepeatGoalId, setOpenRepeatGoalId] = useState<string | null>(null);
+  const [openGroupGoalId, setOpenGroupGoalId] = useState<string | null>(null);
+  const [groupDraftInput, setGroupDraftInput] = useState('');
+  const [renamingGroupName, setRenamingGroupName] = useState<string | null>(null);
+  const [renamingGroupDraft, setRenamingGroupDraft] = useState('');
   const [customRepeatDays, setCustomRepeatDays] = useState<number[]>([]);
   const [polishing, setPolishing] = useState(false);
   const [polishError, setPolishError] = useState<string | null>(null);
@@ -152,10 +176,60 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     [selectedDate, nextSundayIso],
   );
 
+  const existingGroups = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const g of goalsForDay) {
+      const grp = g.group?.trim();
+      if (grp && !seen.has(grp.toLowerCase())) {
+        seen.add(grp.toLowerCase());
+        list.push(grp);
+      }
+    }
+    return list;
+  }, [goalsForDay]);
+
+  const sections = useMemo<GoalSection[]>(() => {
+    const out: GoalSection[] = [];
+    const groupByKey = new Map<
+      string,
+      Extract<GoalSection, { kind: 'group' }>
+    >();
+
+    goalsForDay.forEach((goal, flatIdx) => {
+      const grp = goal.group?.trim();
+      if (grp) {
+        const lower = grp.toLowerCase();
+        let existing = groupByKey.get(lower);
+        if (!existing) {
+          existing = {
+            kind: 'group',
+            key: `grp:${lower}`,
+            groupName: grp,
+            items: [],
+          };
+          groupByKey.set(lower, existing);
+          out.push(existing);
+        }
+        existing.items.push({ goal, flatIdx });
+      } else {
+        out.push({
+          kind: 'ungrouped',
+          key: `item:${goal.id}`,
+          items: [{ goal, flatIdx }],
+        });
+      }
+    });
+
+    return out;
+  }, [goalsForDay]);
+
   const handleSelectDate = (nextIso: string) => {
     setSelectedDate(nextIso);
     setComposerMode('none');
     setOpenRepeatGoalId(null);
+    setOpenGroupGoalId(null);
+    setRenamingGroupName(null);
     setEditingGoalId(null);
     setPolishError(null);
   };
@@ -170,6 +244,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   };
 
   const handleOpenRepeatPicker = (goal: DayGoalItem) => {
+    setOpenGroupGoalId(null);
     if (openRepeatGoalId === goal.id) {
       setOpenRepeatGoalId(null);
       return;
@@ -180,6 +255,16 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     } else {
       setCustomRepeatDays([getDayOfWeek(selectedDate)]);
     }
+  };
+
+  const handleOpenGroupPicker = (goal: DayGoalItem) => {
+    setOpenRepeatGoalId(null);
+    if (openGroupGoalId === goal.id) {
+      setOpenGroupGoalId(null);
+      return;
+    }
+    setOpenGroupGoalId(goal.id);
+    setGroupDraftInput('');
   };
 
   const handleToggleCustomDay = (dayIndex: number) => {
@@ -224,19 +309,23 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     const listEl = goalListRef.current;
     if (fromIdx === null || !listEl) return;
 
-    const children = Array.from(listEl.children) as HTMLElement[];
-    if (children.length < 2) return;
+    const itemNodes = Array.from(
+      listEl.querySelectorAll<HTMLElement>('[data-goal-index]'),
+    );
+    if (itemNodes.length < 2) return;
 
     let targetIdx = fromIdx;
-    for (let i = 0; i < children.length; i += 1) {
-      const rect = children[i].getBoundingClientRect();
+    for (const node of itemNodes) {
+      const nodeIdx = Number(node.dataset.goalIndex);
+      if (Number.isNaN(nodeIdx)) continue;
+      const rect = node.getBoundingClientRect();
       const midY = rect.top + rect.height / 2;
-      if (i < fromIdx && e.clientY < midY) {
-        targetIdx = i;
+      if (nodeIdx < fromIdx && e.clientY < midY) {
+        targetIdx = nodeIdx;
         break;
       }
-      if (i > fromIdx && e.clientY > midY) {
-        targetIdx = i;
+      if (nodeIdx > fromIdx && e.clientY > midY) {
+        targetIdx = nodeIdx;
       }
     }
 
@@ -272,14 +361,21 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       });
       const data = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
+        items?: Array<{ text: string; group?: string }>;
         bullets?: string[];
         error?: string;
       };
-      if (!resp.ok || !data.ok || !Array.isArray(data.bullets) || data.bullets.length === 0) {
+      const items =
+        Array.isArray(data.items) && data.items.length > 0
+          ? data.items
+          : Array.isArray(data.bullets)
+          ? data.bullets
+          : [];
+      if (!resp.ok || !data.ok || items.length === 0) {
         setPolishError(data.error || 'Could not polish notes right now.');
         return;
       }
-      onAddDayGoals(selectedDate, data.bullets);
+      onAddDayGoals(selectedDate, items);
       onChangeNote(selectedDate, '');
       setComposerMode('none');
     } catch {
@@ -302,6 +398,247 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
         onUpdateReminders({ enabled: true });
       }
     }
+  };
+
+  const renderGoalCard = (goal: DayGoalItem, idx: number) => {
+    const badge = formatRecurrenceBadge(goal.recurrence);
+    const isRepeatActive =
+      Boolean(goal.recurrence && goal.recurrence.kind !== 'none') ||
+      openRepeatGoalId === goal.id;
+    const isRepeatOpen = openRepeatGoalId === goal.id;
+    const isGroupOpen = openGroupGoalId === goal.id;
+    const isEditing = editingGoalId === goal.id;
+    const isDragging = draggingGoalId === goal.id;
+
+    return (
+      <div
+        key={goal.id}
+        data-goal-index={idx}
+        className={`tt-goal-item ${goal.done ? 'is-done' : ''} ${
+          isDragging ? 'is-dragging' : ''
+        }`}
+      >
+        <div className="tt-goal-row">
+          {goalsForDay.length > 1 && (
+            <button
+              type="button"
+              className="tt-goal-drag-handle"
+              aria-label="Drag to reorder goal"
+              onPointerDown={(e) => handleGoalDragStart(e, goal.id, idx)}
+              onPointerMove={handleGoalDragMove}
+              onPointerUp={handleGoalDragEnd}
+              onPointerCancel={handleGoalDragEnd}
+            >
+              <GripVertical size={15} />
+            </button>
+          )}
+          <button
+            type="button"
+            className={`tt-goal-check ${goal.done ? 'is-checked' : ''}`}
+            onClick={() => onToggleDayGoal(selectedDate, goal.id)}
+            aria-label={goal.done ? 'Mark not done' : 'Mark done'}
+          >
+            {goal.done && <Check size={13} strokeWidth={3} />}
+          </button>
+
+          <div className="tt-goal-content">
+            {isEditing ? (
+              <input
+                type="text"
+                className="tt-goal-edit-input"
+                value={editingGoalText}
+                autoFocus
+                onChange={(e) => setEditingGoalText(e.target.value)}
+                onBlur={() => commitInlineEdit(goal.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitInlineEdit(goal.id);
+                  } else if (e.key === 'Escape') {
+                    setEditingGoalId(null);
+                  }
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                className="tt-goal-text-btn"
+                onClick={() => startInlineEdit(goal)}
+              >
+                <span className="tt-goal-text">{goal.text}</span>
+              </button>
+            )}
+            {badge && <span className="tt-goal-repeat-badge">{badge}</span>}
+          </div>
+
+          <div className="tt-goal-actions">
+            <button
+              type="button"
+              className={`tt-goal-icon-btn ${
+                goal.group || isGroupOpen ? 'is-active' : ''
+              }`}
+              onClick={() => handleOpenGroupPicker(goal)}
+              aria-label="Group goal"
+            >
+              <FolderPlus size={15} />
+            </button>
+            <button
+              type="button"
+              className={`tt-goal-icon-btn ${isRepeatActive ? 'is-active' : ''}`}
+              onClick={() => handleOpenRepeatPicker(goal)}
+              aria-label="Repeat goal"
+            >
+              <Repeat size={15} />
+            </button>
+            <button
+              type="button"
+              className="tt-goal-icon-btn is-danger"
+              onClick={() => onDeleteDayGoal(selectedDate, goal.id)}
+              aria-label="Delete goal"
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+        </div>
+
+        {isGroupOpen && (
+          <div className="tt-goal-group-panel">
+            {existingGroups.length > 0 && (
+              <div className="tt-goal-group-chips">
+                {existingGroups.map((grp) => {
+                  const selected =
+                    goal.group?.trim().toLowerCase() === grp.toLowerCase();
+                  return (
+                    <button
+                      key={grp}
+                      type="button"
+                      className={`tt-goal-group-chip ${
+                        selected ? 'is-selected' : ''
+                      }`}
+                      onClick={() => {
+                        onSetDayGoalGroup(selectedDate, goal.id, grp);
+                        setOpenGroupGoalId(null);
+                      }}
+                    >
+                      {grp}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <form
+              className="tt-goal-group-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = groupDraftInput.trim();
+                if (!trimmed) return;
+                onSetDayGoalGroup(selectedDate, goal.id, trimmed);
+                setGroupDraftInput('');
+                setOpenGroupGoalId(null);
+              }}
+            >
+              <input
+                type="text"
+                className="tt-goal-group-input"
+                value={groupDraftInput}
+                onChange={(e) => setGroupDraftInput(e.target.value)}
+                placeholder="New group name..."
+                aria-label="New group name"
+              />
+              <button
+                type="submit"
+                className="tt-goal-apply-btn"
+                disabled={!groupDraftInput.trim()}
+              >
+                Set
+              </button>
+              {goal.group && (
+                <button
+                  type="button"
+                  className="tt-goal-off-btn"
+                  onClick={() => {
+                    onSetDayGoalGroup(selectedDate, goal.id, undefined);
+                    setOpenGroupGoalId(null);
+                  }}
+                >
+                  Ungroup
+                </button>
+              )}
+            </form>
+          </div>
+        )}
+
+        {isRepeatOpen && (
+          <div className="tt-goal-repeat-panel">
+            <div className="tt-goal-repeat-quick">
+              <button
+                type="button"
+                className={`tt-goal-preset-btn ${
+                  goal.recurrence?.kind === 'daily-until-sunday' ? 'is-selected' : ''
+                }`}
+                onClick={() => {
+                  onSetDayGoalRecurrence(selectedDate, goal.id, {
+                    kind: 'daily-until-sunday',
+                    untilDate: repeatUntilSunday,
+                  });
+                  setOpenRepeatGoalId(null);
+                }}
+              >
+                Every day -&gt; Sun
+              </button>
+              {goal.recurrence && goal.recurrence.kind !== 'none' && (
+                <button
+                  type="button"
+                  className="tt-goal-off-btn"
+                  onClick={() => {
+                    onSetDayGoalRecurrence(selectedDate, goal.id, {
+                      kind: 'none',
+                    });
+                    setOpenRepeatGoalId(null);
+                  }}
+                >
+                  Off
+                </button>
+              )}
+            </div>
+
+            <div className="tt-goal-custom-row">
+              <div className="tt-goal-day-pills">
+                {WEEKDAY_SHORT.map((lbl, dIdx) => {
+                  const picked = customRepeatDays.includes(dIdx);
+                  return (
+                    <button
+                      key={dIdx}
+                      type="button"
+                      className={`tt-goal-day-pill ${picked ? 'is-picked' : ''}`}
+                      onClick={() => handleToggleCustomDay(dIdx)}
+                      aria-label={WEEKDAY_LABELS[dIdx]}
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className="tt-goal-apply-btn"
+                disabled={customRepeatDays.length === 0}
+                onClick={() => {
+                  onSetDayGoalRecurrence(selectedDate, goal.id, {
+                    kind: 'custom-days',
+                    days: customRepeatDays,
+                    untilDate: repeatUntilSunday,
+                  });
+                  setOpenRepeatGoalId(null);
+                }}
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -387,167 +724,94 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
             </div>
           ) : (
             <div className="tt-goals-list" ref={goalListRef}>
-              {goalsForDay.map((goal, idx) => {
-                const badge = formatRecurrenceBadge(goal.recurrence);
-                const isRepeatOpen = openRepeatGoalId === goal.id;
-                const isEditing = editingGoalId === goal.id;
-                const isDragging = draggingGoalId === goal.id;
+              {sections.map((section) => {
+                if (section.kind === 'ungrouped') {
+                  const entry = section.items[0];
+                  return renderGoalCard(entry.goal, entry.flatIdx);
+                }
+
+                const groupDone = section.items.filter((i) => i.goal.done).length;
+                const isRenaming = renamingGroupName === section.groupName;
 
                 return (
-                  <div
-                    key={goal.id}
-                    className={`tt-goal-item ${goal.done ? 'is-done' : ''} ${
-                      isDragging ? 'is-dragging' : ''
-                    }`}
-                  >
-                    <div className="tt-goal-row">
-                      {goalsForDay.length > 1 && (
-                        <button
-                          type="button"
-                          className="tt-goal-drag-handle"
-                          aria-label="Drag to reorder goal"
-                          onPointerDown={(e) => handleGoalDragStart(e, goal.id, idx)}
-                          onPointerMove={handleGoalDragMove}
-                          onPointerUp={handleGoalDragEnd}
-                          onPointerCancel={handleGoalDragEnd}
-                        >
-                          <GripVertical size={15} />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className={`tt-goal-check ${goal.done ? 'is-checked' : ''}`}
-                        onClick={() => onToggleDayGoal(selectedDate, goal.id)}
-                        aria-label={goal.done ? 'Mark not done' : 'Mark done'}
-                      >
-                        {goal.done && <Check size={13} strokeWidth={3} />}
-                      </button>
-
-                      <div className="tt-goal-content">
-                        {isEditing ? (
+                  <div key={section.key} className="tt-goal-group">
+                    <div className="tt-goal-group-head">
+                      {isRenaming ? (
+                        <div className="tt-goal-group-rename-row">
                           <input
                             type="text"
-                            className="tt-goal-edit-input"
-                            value={editingGoalText}
+                            className="tt-goal-group-rename-input"
+                            value={renamingGroupDraft}
                             autoFocus
-                            onChange={(e) => setEditingGoalText(e.target.value)}
-                            onBlur={() => commitInlineEdit(goal.id)}
+                            aria-label="Rename group"
+                            onChange={(e) => setRenamingGroupDraft(e.target.value)}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') {
                                 e.preventDefault();
-                                commitInlineEdit(goal.id);
+                                onRenameDayGoalGroup(
+                                  selectedDate,
+                                  section.groupName,
+                                  renamingGroupDraft,
+                                );
+                                setRenamingGroupName(null);
                               } else if (e.key === 'Escape') {
-                                setEditingGoalId(null);
+                                setRenamingGroupName(null);
                               }
                             }}
                           />
-                        ) : (
                           <button
                             type="button"
-                            className="tt-goal-text-btn"
-                            onClick={() => startInlineEdit(goal)}
-                          >
-                            <span className="tt-goal-text">{goal.text}</span>
-                          </button>
-                        )}
-                        {badge && <span className="tt-goal-repeat-badge">{badge}</span>}
-                      </div>
-
-                      <div className="tt-goal-actions">
-                        <button
-                          type="button"
-                          className={`tt-goal-icon-btn ${
-                            badge || isRepeatOpen ? 'is-active' : ''
-                          }`}
-                          onClick={() => handleOpenRepeatPicker(goal)}
-                          aria-label="Repeat goal"
-                        >
-                          <Repeat size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="tt-goal-icon-btn is-danger"
-                          onClick={() => onDeleteDayGoal(selectedDate, goal.id)}
-                          aria-label="Delete goal"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    </div>
-
-                    {isRepeatOpen && (
-                      <div className="tt-goal-repeat-panel">
-                        <div className="tt-goal-repeat-quick">
-                          <button
-                            type="button"
-                            className={`tt-goal-preset-btn ${
-                              goal.recurrence?.kind === 'daily-until-sunday'
-                                ? 'is-selected'
-                                : ''
-                            }`}
+                            className="tt-goal-icon-btn is-active"
                             onClick={() => {
-                              onSetDayGoalRecurrence(selectedDate, goal.id, {
-                                kind: 'daily-until-sunday',
-                                untilDate: repeatUntilSunday,
-                              });
-                              setOpenRepeatGoalId(null);
-                            }}
-                          >
-                            Every day -&gt; Sun
-                          </button>
-                          {goal.recurrence && goal.recurrence.kind !== 'none' && (
-                            <button
-                              type="button"
-                              className="tt-goal-off-btn"
-                              onClick={() => {
-                                onSetDayGoalRecurrence(selectedDate, goal.id, {
-                                  kind: 'none',
-                                });
-                                setOpenRepeatGoalId(null);
-                              }}
-                            >
-                              Off
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="tt-goal-custom-row">
-                          <div className="tt-goal-day-pills">
-                            {WEEKDAY_SHORT.map((lbl, idx) => {
-                              const picked = customRepeatDays.includes(idx);
-                              return (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  className={`tt-goal-day-pill ${
-                                    picked ? 'is-picked' : ''
-                                  }`}
-                                  onClick={() => handleToggleCustomDay(idx)}
-                                  aria-label={WEEKDAY_LABELS[idx]}
-                                >
-                                  {lbl}
-                                </button>
+                              onRenameDayGoalGroup(
+                                selectedDate,
+                                section.groupName,
+                                renamingGroupDraft,
                               );
-                            })}
+                              setRenamingGroupName(null);
+                            }}
+                            aria-label="Save group name"
+                          >
+                            <Check size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="tt-goal-icon-btn"
+                            onClick={() => setRenamingGroupName(null)}
+                            aria-label="Cancel rename"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="tt-goal-group-left">
+                            <span className="tt-goal-group-title">
+                              {section.groupName}
+                            </span>
+                            <span className="tt-goal-group-count">
+                              {groupDone}/{section.items.length}
+                            </span>
                           </div>
                           <button
                             type="button"
-                            className="tt-goal-apply-btn"
-                            disabled={customRepeatDays.length === 0}
+                            className="tt-goal-icon-btn"
                             onClick={() => {
-                              onSetDayGoalRecurrence(selectedDate, goal.id, {
-                                kind: 'custom-days',
-                                days: customRepeatDays,
-                                untilDate: repeatUntilSunday,
-                              });
-                              setOpenRepeatGoalId(null);
+                              setRenamingGroupName(section.groupName);
+                              setRenamingGroupDraft(section.groupName);
                             }}
+                            aria-label={`Rename group ${section.groupName}`}
                           >
-                            Apply
+                            <Pencil size={13} />
                           </button>
-                        </div>
-                      </div>
-                    )}
+                        </>
+                      )}
+                    </div>
+                    <div className="tt-goal-group-items">
+                      {section.items.map(({ goal, flatIdx }) =>
+                        renderGoalCard(goal, flatIdx),
+                      )}
+                    </div>
                   </div>
                 );
               })}

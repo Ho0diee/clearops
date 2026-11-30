@@ -97,6 +97,7 @@ export function applyGoalRecurrenceToMap(
       id: makeGoalId(),
       text: sourceItem.text,
       done: existingDoneByDate.get(targetDate) ?? false,
+      group: sourceItem.group,
       seriesId,
       recurrence,
       createdAtMs: nowMs,

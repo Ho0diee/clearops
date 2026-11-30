@@ -8,6 +8,11 @@ interface GeminiKeyStore {
   updatedAtMs: number;
 }
 
+export interface PolishedGoalItem {
+  text: string;
+  group?: string;
+}
+
 function buildCorsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get('origin') || '';
   const allowedOrigin =
@@ -67,34 +72,48 @@ async function saveStoredApiKey(apiKey: string): Promise<void> {
   });
 }
 
-function parseBulletsResponse(rawText: string): string[] {
+function normalizeGroupName(rawGroup: string): string | undefined {
+  const trimmed = rawGroup.trim();
+  if (!trimmed) return undefined;
+  const lower = trimmed.toLowerCase();
+  if (lower === 'general' || lower === 'ungrouped' || lower === 'other' || lower === 'misc') {
+    return undefined;
+  }
+  return trimmed;
+}
+
+export function parsePolishedGoals(rawText: string): PolishedGoalItem[] {
   const cleaned = rawText
     .replace(/^```json\s*/i, '')
     .replace(/^```\s*/i, '')
     .replace(/\s*```$/, '')
     .trim();
 
-  try {
-    const parsed = JSON.parse(cleaned) as { bullets?: unknown } | unknown[];
-    const list = Array.isArray(parsed)
-      ? parsed
-      : parsed && typeof parsed === 'object' && Array.isArray((parsed as { bullets?: unknown }).bullets)
-      ? (parsed as { bullets: unknown[] }).bullets
-      : null;
+  if (!cleaned) return [];
 
-    if (list) {
-      return list
-        .map((item) => String(item ?? '').replace(/^[-*•]\s*/, '').trim())
-        .filter(Boolean);
+  const items: PolishedGoalItem[] = [];
+  let currentGroup: string | undefined;
+
+  for (const rawLine of cleaned.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    const groupMatch = line.match(/^\[([^\]]+)\]$/);
+    if (groupMatch) {
+      currentGroup = normalizeGroupName(groupMatch[1]);
+      continue;
     }
-  } catch {
-    /* fallback to line splitting */
+
+    const stripped = line.replace(/^(?:[-*•]+|\d+[.)])\s*/, '').trim();
+    if (!stripped) continue;
+
+    items.push({
+      text: stripped,
+      ...(currentGroup ? { group: currentGroup } : {}),
+    });
   }
 
-  return cleaned
-    .split(/\r?\n/)
-    .map((line) => line.replace(/^(?:[-*•]+|\d+[.)])\s*/, '').trim())
-    .filter(Boolean);
+  return items;
 }
 
 export async function OPTIONS(request: Request): Promise<Response> {
@@ -141,12 +160,13 @@ export async function POST(request: Request): Promise<Response> {
 
     const ai = new GoogleGenAI({ apiKey });
     const prompt = [
-      'Rewrite the following raw daily notes/goals into concise, straightforward checklist items.',
+      'Rewrite the following raw daily notes/goals into concise, straightforward checklist items, organized into short logical groups when 2+ items clearly belong together (or when the user specifies a group).',
       'Rules:',
-      '- Fix typos, grammar, and wordy phrasing so each line is short, clear, and actionable.',
+      '- Fix typos, grammar, and wordy phrasing so each goal line is short, clear, and actionable.',
       '- Keep specific times formatted cleanly at the start when mentioned (example: "6:00 AM — Wake up & coffee").',
-      '- Put each separate task or goal on its own line.',
-      '- Output ONLY the checklist lines with NO bullet symbols, numbering, JSON, or extra commentary.',
+      '- When 2 or more items clearly fit together (e.g., [Morning Routine], [Money App], [School], [Errands]), put a short header line in square brackets like [Morning Routine] directly above those items.',
+      '- Put any standalone items that do not belong in a multi-item group under [General].',
+      '- Output ONLY the [Group] header lines and the checklist lines (one item per line), with NO bullet symbols, numbering, JSON, or extra commentary.',
       '',
       'Raw notes:',
       text,
@@ -160,15 +180,18 @@ export async function POST(request: Request): Promise<Response> {
       },
     });
 
-    const bullets = parseBulletsResponse(response.text || '');
-    if (bullets.length === 0) {
+    const items = parsePolishedGoals(response.text || '');
+    if (items.length === 0) {
       return Response.json(
         { ok: false, error: 'Could not extract any goal items from that note.' },
         { status: 422, headers }
       );
     }
 
-    return Response.json({ ok: true, bullets }, { status: 200, headers });
+    return Response.json(
+      { ok: true, items, bullets: items.map((i) => i.text) },
+      { status: 200, headers }
+    );
   } catch (err) {
     return Response.json(
       {

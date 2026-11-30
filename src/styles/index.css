@@ -1834,3 +1834,123 @@ html.is-dark-screen .tt-tab-count {
   justify-content: space-between;
   gap: 8px;
 }
+
+/* Day Goal Groups */
+.tt-goal-group {
+  border: 1px solid #2e2e36;
+  background: #141418;
+  border-radius: 13px;
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tt-goal-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 3px;
+}
+
+.tt-goal-group-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.tt-goal-group-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #fbbf24;
+  word-break: break-word;
+}
+
+.tt-goal-group-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  color: #a1a1aa;
+  flex-shrink: 0;
+}
+
+.tt-goal-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tt-goal-group-rename-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.tt-goal-group-rename-input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid #f59e0b;
+  background: #0f0f10;
+  color: #f4f4f5;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.tt-goal-group-panel {
+  border-top: 1px solid #27272a;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tt-goal-group-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tt-goal-group-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #3f3f46;
+  background: #18181b;
+  color: #e4e4e7;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tt-goal-group-chip.is-selected {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.tt-goal-group-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tt-goal-group-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid #3f3f46;
+  background: #0f0f10;
+  color: #f4f4f5;
+  font-family: inherit;
+  font-size: 16px;
+}

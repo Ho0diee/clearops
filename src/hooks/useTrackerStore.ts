@@ -116,6 +116,10 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
             id: typeof item.id === 'string' && item.id ? item.id : makeGoalId(),
             text: item.text.trim(),
             done: Boolean(item.done),
+            group:
+              typeof item.group === 'string' && item.group.trim()
+                ? item.group.trim()
+                : undefined,
             seriesId: typeof item.seriesId === 'string' && item.seriesId ? item.seriesId : undefined,
             recurrence: item.recurrence,
             createdAtMs: typeof item.createdAtMs === 'number' ? item.createdAtMs : 0,
@@ -489,7 +493,7 @@ export function useTrackerStore() {
       }
 
       const goals = (snap.dayGoals[dateIso] || []).map((g) => ({
-        text: g.text,
+        text: g.group ? `[${g.group}] ${g.text}` : g.text,
         done: g.done,
         repeat: formatGoalRepeatForSheet(g.recurrence),
       }));
@@ -865,18 +869,34 @@ export function useTrackerStore() {
   );
 
   const addDayGoals = useCallback(
-    (dateIso: string, texts: string[]) => {
+    (
+      dateIso: string,
+      inputs: Array<string | { text: string; group?: string }>
+    ) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
-      const cleaned = texts.map((t) => t.trim()).filter(Boolean);
+      const cleaned = inputs
+        .map((item) =>
+          typeof item === 'string'
+            ? { text: item.trim(), group: undefined }
+            : {
+                text: String(item.text || '').trim(),
+                group:
+                  typeof item.group === 'string' && item.group.trim()
+                    ? item.group.trim()
+                    : undefined,
+              }
+        )
+        .filter((item) => item.text.length > 0);
       if (cleaned.length === 0) return;
       const nowMs = Date.now();
       updateState(
         (prev) => {
           const existing = prev.dayGoals[dateIso] || [];
-          const added: DayGoalItem[] = cleaned.map((text, idx) => ({
+          const added: DayGoalItem[] = cleaned.map((item, idx) => ({
             id: makeGoalId(),
-            text,
+            text: item.text,
             done: false,
+            ...(item.group ? { group: item.group } : {}),
             createdAtMs: nowMs + idx,
           }));
           return {
@@ -1185,6 +1205,71 @@ export function useTrackerStore() {
     [pushToCloud, scheduleSheetSync]
   );
 
+  const setDayGoalGroup = useCallback(
+    (dateIso: string, goalId: string, group: string | undefined) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      const cleanGroup = typeof group === 'string' && group.trim() ? group.trim() : undefined;
+      const nowMs = Date.now();
+      updateState(
+        (prev) => {
+          const list = prev.dayGoals[dateIso] || [];
+          return {
+            ...prev,
+            dayGoals: {
+              ...prev.dayGoals,
+              [dateIso]: list.map((g) => {
+                if (g.id !== goalId) return g;
+                const copy = { ...g };
+                if (cleanGroup) {
+                  copy.group = cleanGroup;
+                } else {
+                  delete copy.group;
+                }
+                return copy;
+              }),
+            },
+            updatedAtMs: nowMs,
+          };
+        },
+        true
+      );
+      scheduleSheetSync(dateIso, 0);
+    },
+    [scheduleSheetSync, updateState]
+  );
+
+  const renameDayGoalGroup = useCallback(
+    (dateIso: string, oldGroup: string, newGroup: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      const oldTrim = oldGroup.trim();
+      const newTrim = newGroup.trim();
+      if (!oldTrim || !newTrim || oldTrim === newTrim) return;
+
+      const oldLower = oldTrim.toLowerCase();
+      const nowMs = Date.now();
+      updateState(
+        (prev) => {
+          const list = prev.dayGoals[dateIso] || [];
+          return {
+            ...prev,
+            dayGoals: {
+              ...prev.dayGoals,
+              [dateIso]: list.map((g) =>
+                g.group && g.group.trim().toLowerCase() === oldLower
+                  ? { ...g, group: newTrim }
+                  : g
+              ),
+            },
+            updatedAtMs: nowMs,
+          };
+        },
+        true
+      );
+      scheduleSheetSync(dateIso, 0);
+    },
+    [scheduleSheetSync, updateState]
+  );
+
   const updateMorningReminders = useCallback(
     (patch: Partial<MorningReminderSettings>) => {
       const nowMs = Date.now();
@@ -1246,6 +1331,8 @@ export function useTrackerStore() {
     deleteDayGoal,
     setDayGoalRecurrence,
     reorderDayGoals,
+    setDayGoalGroup,
+    renameDayGoalGroup,
     renameCategory,
     renameSubcategory,
     updateMorningReminders,

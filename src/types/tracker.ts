@@ -64,6 +64,7 @@ export interface DayGoalItem {
   id: string;
   text: string;
   done: boolean;
+  group?: string;
   seriesId?: string;
   recurrence?: GoalRecurrence;
   createdAtMs: number;
