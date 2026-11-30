@@ -55,6 +55,8 @@ interface MorningNotesPageProps {
     group: string | undefined,
   ) => void;
   onRenameDayGoalGroup: (dateIso: string, oldGroup: string, newGroup: string) => void;
+  goalGroupColors: Record<string, string>;
+  onSetDayGoalGroupColor: (groupName: string, colorId: string) => void;
 }
 
 const WEEKDAY_SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const;
@@ -79,6 +81,8 @@ type GoalSection =
   | { kind: 'ungrouped'; key: string; items: IndexedGoal[] };
 
 interface DarkGroupTheme {
+  id: string;
+  label: string;
   bg: string;
   border: string;
   accent: string;
@@ -87,42 +91,56 @@ interface DarkGroupTheme {
 
 const DARK_GROUP_THEMES: DarkGroupTheme[] = [
   {
+    id: 'amber',
+    label: 'Amber',
     bg: 'rgba(245, 158, 11, 0.08)',
     border: 'rgba(245, 158, 11, 0.25)',
     accent: '#f59e0b',
     title: '#fbbf24',
   },
   {
-    bg: 'rgba(56, 189, 248, 0.08)',
-    border: 'rgba(56, 189, 248, 0.25)',
+    id: 'blue',
+    label: 'Blue',
+    bg: 'rgba(56, 189, 248, 0.09)',
+    border: 'rgba(56, 189, 248, 0.28)',
     accent: '#38bdf8',
     title: '#7dd3fc',
   },
   {
+    id: 'emerald',
+    label: 'Green',
     bg: 'rgba(52, 211, 153, 0.08)',
     border: 'rgba(52, 211, 153, 0.25)',
     accent: '#10b981',
     title: '#6ee7b7',
   },
   {
+    id: 'violet',
+    label: 'Purple',
     bg: 'rgba(167, 139, 250, 0.09)',
     border: 'rgba(167, 139, 250, 0.26)',
     accent: '#a78bfa',
     title: '#c4b5fd',
   },
   {
+    id: 'rose',
+    label: 'Pink',
     bg: 'rgba(251, 113, 133, 0.08)',
     border: 'rgba(251, 113, 133, 0.25)',
     accent: '#fb7185',
     title: '#fda4af',
   },
   {
+    id: 'teal',
+    label: 'Teal',
     bg: 'rgba(45, 212, 191, 0.08)',
     border: 'rgba(45, 212, 191, 0.25)',
     accent: '#2dd4bf',
     title: '#5eead4',
   },
   {
+    id: 'orange',
+    label: 'Orange',
     bg: 'rgba(251, 146, 60, 0.08)',
     border: 'rgba(251, 146, 60, 0.25)',
     accent: '#fb923c',
@@ -130,8 +148,19 @@ const DARK_GROUP_THEMES: DarkGroupTheme[] = [
   },
 ];
 
-function getDarkGroupTheme(groupName: string): DarkGroupTheme {
+function getDarkGroupTheme(
+  groupName: string,
+  customColors?: Record<string, string>,
+): DarkGroupTheme {
   const key = groupName.trim().toLowerCase();
+  const explicitId = customColors?.[key];
+  if (explicitId) {
+    const matched = DARK_GROUP_THEMES.find((t) => t.id === explicitId);
+    if (matched) return matched;
+  }
+  if (key === 'wind down') {
+    return DARK_GROUP_THEMES.find((t) => t.id === 'blue')!;
+  }
   let hash = 0;
   for (let i = 0; i < key.length; i += 1) {
     hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
@@ -152,6 +181,8 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   onReorderDayGoals,
   onSetDayGoalGroup,
   onRenameDayGoalGroup,
+  goalGroupColors,
+  onSetDayGoalGroupColor,
 }) => {
   const todayIso = getLocalDateIso();
   const nextSundayIso = useMemo(() => getNextSundayIso(todayIso), [todayIso]);
@@ -766,7 +797,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                 const groupDone = section.items.filter((i) => i.goal.done).length;
                 const isRenaming = renamingGroupName === section.groupName;
 
-                const theme = getDarkGroupTheme(section.groupName);
+                const theme = getDarkGroupTheme(section.groupName, goalGroupColors);
                 const hasActiveGoalWork = section.items.some(
                   ({ goal }) =>
                     goal.id === editingGoalId ||
@@ -789,51 +820,69 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                   >
                     <div className="tt-goal-group-head">
                       {isRenaming ? (
-                        <div className="tt-goal-group-rename-row">
-                          <input
-                            type="text"
-                            className="tt-goal-group-rename-input"
-                            value={renamingGroupDraft}
-                            autoFocus
-                            aria-label="Rename group"
-                            onChange={(e) => setRenamingGroupDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
+                          <div className="tt-goal-group-rename-row">
+                            <input
+                              type="text"
+                              className="tt-goal-group-rename-input"
+                              value={renamingGroupDraft}
+                              autoFocus
+                              aria-label="Rename group"
+                              onChange={(e) => setRenamingGroupDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  onRenameDayGoalGroup(
+                                    selectedDate,
+                                    section.groupName,
+                                    renamingGroupDraft,
+                                  );
+                                  setRenamingGroupName(null);
+                                } else if (e.key === 'Escape') {
+                                  setRenamingGroupName(null);
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="tt-goal-icon-btn is-active"
+                              onClick={() => {
                                 onRenameDayGoalGroup(
                                   selectedDate,
                                   section.groupName,
                                   renamingGroupDraft,
                                 );
                                 setRenamingGroupName(null);
-                              } else if (e.key === 'Escape') {
-                                setRenamingGroupName(null);
-                              }
-                            }}
-                          />
-                          <button
-                            type="button"
-                            className="tt-goal-icon-btn is-active"
-                            onClick={() => {
-                              onRenameDayGoalGroup(
-                                selectedDate,
-                                section.groupName,
-                                renamingGroupDraft,
-                              );
-                              setRenamingGroupName(null);
-                            }}
-                            aria-label="Save group name"
-                          >
-                            <Check size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="tt-goal-icon-btn"
-                            onClick={() => setRenamingGroupName(null)}
-                            aria-label="Cancel rename"
-                          >
-                            <X size={14} />
-                          </button>
+                              }}
+                              aria-label="Save group name"
+                            >
+                              <Check size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="tt-goal-icon-btn"
+                              onClick={() => setRenamingGroupName(null)}
+                              aria-label="Cancel rename"
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                          <div className="tt-group-color-swatches" role="group" aria-label="Folder color">
+                            {DARK_GROUP_THEMES.map((swatch) => (
+                              <button
+                                key={swatch.id}
+                                type="button"
+                                className={`tt-group-color-swatch ${
+                                  theme.id === swatch.id ? 'is-picked' : ''
+                                }`}
+                                style={{ backgroundColor: swatch.accent }}
+                                aria-label={`${swatch.label} color`}
+                                onClick={() =>
+                                  onSetDayGoalGroupColor(section.groupName, swatch.id)
+                                }
+                              />
+                            ))}
+                          </div>
                         </div>
                       ) : (
                         <>

@@ -1970,3 +1970,26 @@ html.is-dark-screen .tt-tab-count {
   font-family: inherit;
   font-size: 16px;
 }
+
+.tt-group-color-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.tt-group-color-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.tt-group-color-swatch.is-picked {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+  transform: scale(1.08);
+}

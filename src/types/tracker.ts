@@ -79,6 +79,7 @@ export interface TrackerState {
   active: ActiveSession;
   morningNotes: Record<string, string>;
   dayGoals: Record<string, DayGoalItem[]>;
+  goalGroupColors: Record<string, string>;
   morningReminders: MorningReminderSettings;
   updatedAtMs: number;
 }

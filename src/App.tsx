@@ -103,6 +103,7 @@ export const App: React.FC = () => {
     reorderDayGoals,
     setDayGoalGroup,
     renameDayGoalGroup,
+    setDayGoalGroupColor,
     renameCategory,
     renameSubcategory,
   } = useTrackerStore();
@@ -157,6 +158,8 @@ export const App: React.FC = () => {
             onReorderDayGoals={reorderDayGoals}
             onSetDayGoalGroup={setDayGoalGroup}
             onRenameDayGoalGroup={renameDayGoalGroup}
+            goalGroupColors={state.goalGroupColors}
+            onSetDayGoalGroupColor={setDayGoalGroupColor}
           />
         )}
       </main>

@@ -44,6 +44,7 @@ function createDefaultState(): TrackerState {
     active: { mode: 'idle' },
     morningNotes: {},
     dayGoals: {},
+    goalGroupColors: {},
     morningReminders: { ...DEFAULT_MORNING_REMINDERS },
     updatedAtMs: 0,
   };
@@ -132,6 +133,16 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     }
   }
 
+  const goalGroupColors: Record<string, string> = {};
+  if (raw.goalGroupColors && typeof raw.goalGroupColors === 'object') {
+    for (const [k, v] of Object.entries(raw.goalGroupColors)) {
+      const cleanKey = k.trim().toLowerCase();
+      if (cleanKey && typeof v === 'string' && v.trim()) {
+        goalGroupColors[cleanKey] = v.trim();
+      }
+    }
+  }
+
   const rawRem = raw.morningReminders;
   const morningReminders: MorningReminderSettings = {
     nightTime:
@@ -164,6 +175,7 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     active,
     morningNotes,
     dayGoals,
+    goalGroupColors,
     morningReminders,
     updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : 0,
   };
@@ -1246,10 +1258,16 @@ export function useTrackerStore() {
       if (!oldTrim || !newTrim || oldTrim === newTrim) return;
 
       const oldLower = oldTrim.toLowerCase();
+      const newLower = newTrim.toLowerCase();
       const nowMs = Date.now();
       updateState(
         (prev) => {
           const list = prev.dayGoals[dateIso] || [];
+          const nextColors = { ...prev.goalGroupColors };
+          if (nextColors[oldLower] && oldLower !== newLower) {
+            nextColors[newLower] = nextColors[oldLower];
+            delete nextColors[oldLower];
+          }
           return {
             ...prev,
             dayGoals: {
@@ -1260,6 +1278,7 @@ export function useTrackerStore() {
                   : g
               ),
             },
+            goalGroupColors: nextColors,
             updatedAtMs: nowMs,
           };
         },
@@ -1268,6 +1287,27 @@ export function useTrackerStore() {
       scheduleSheetSync(dateIso, 0);
     },
     [scheduleSheetSync, updateState]
+  );
+
+  const setDayGoalGroupColor = useCallback(
+    (groupName: string, colorId: string) => {
+      const key = groupName.trim().toLowerCase();
+      const cleanColor = colorId.trim();
+      if (!key || !cleanColor) return;
+      const nowMs = Date.now();
+      updateState(
+        (prev) => ({
+          ...prev,
+          goalGroupColors: {
+            ...prev.goalGroupColors,
+            [key]: cleanColor,
+          },
+          updatedAtMs: nowMs,
+        }),
+        true
+      );
+    },
+    [updateState]
   );
 
   const updateMorningReminders = useCallback(
@@ -1333,6 +1373,7 @@ export function useTrackerStore() {
     reorderDayGoals,
     setDayGoalGroup,
     renameDayGoalGroup,
+    setDayGoalGroupColor,
     renameCategory,
     renameSubcategory,
     updateMorningReminders,
