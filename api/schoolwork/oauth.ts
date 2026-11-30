@@ -5,6 +5,31 @@ function getRedirectUri(request: Request): string {
   return `${url.origin}/api/schoolwork/oauth`;
 }
 
+export async function POST(request: Request): Promise<Response> {
+  try {
+    const body = (await request.json().catch(() => ({}))) as {
+      action?: string;
+      clientId?: string;
+      clientSecret?: string;
+    };
+    if (body?.action !== 'save-client-secret') {
+      return Response.json({ ok: false, error: 'Unsupported action' }, { status: 400 });
+    }
+    const clientSecret = typeof body.clientSecret === 'string' ? body.clientSecret.trim() : '';
+    const clientId = typeof body.clientId === 'string' ? body.clientId.trim() : undefined;
+    if (!clientSecret) {
+      return Response.json({ ok: false, error: 'Missing clientSecret' }, { status: 400 });
+    }
+    await saveGoogleAuthState({ clientId, clientSecret });
+    return Response.json({ ok: true }, { status: 200 });
+  } catch (err) {
+    return Response.json(
+      { ok: false, error: err instanceof Error ? err.message : 'Failed to save client secret' },
+      { status: 500 }
+    );
+  }
+}
+
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const action = url.searchParams.get('action');

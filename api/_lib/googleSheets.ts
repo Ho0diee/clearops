@@ -12,6 +12,8 @@ const HEADER_WORDS = new Set([
 ]);
 
 export interface StoredGoogleAuth {
+  clientId?: string;
+  clientSecret?: string;
   refreshToken?: string;
   connectedEmail?: string;
   updatedAtMs: number;
@@ -85,6 +87,12 @@ export async function loadGoogleAuthState(): Promise<ResolvedGoogleAuth> {
   let connectedEmail: string | null = null;
 
   const authBlob = await readPrivateJson<StoredGoogleAuth>(GOOGLE_AUTH_BLOB_PATH);
+  if (authBlob?.clientId?.trim()) {
+    clientId = authBlob.clientId.trim();
+  }
+  if (authBlob?.clientSecret?.trim()) {
+    clientSecret = authBlob.clientSecret.trim();
+  }
   if (authBlob?.refreshToken) {
     refreshToken = authBlob.refreshToken.trim();
   }
@@ -115,6 +123,8 @@ export async function loadGoogleAuthState(): Promise<ResolvedGoogleAuth> {
 }
 
 export async function saveGoogleAuthState(patch: {
+  clientId?: string;
+  clientSecret?: string;
   refreshToken?: string;
   connectedEmail?: string | null;
 }): Promise<void> {
@@ -127,6 +137,8 @@ export async function saveGoogleAuthState(patch: {
   };
 
   const next: StoredGoogleAuth = {
+    clientId: patch.clientId?.trim() || existing.clientId,
+    clientSecret: patch.clientSecret?.trim() || existing.clientSecret,
     refreshToken: patch.refreshToken?.trim() || existing.refreshToken,
     connectedEmail:
       patch.connectedEmail !== undefined
