@@ -296,14 +296,15 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       }
     };
     addFromList(goalsForDay);
+    const cutoffDateIso = addDaysIso(todayIso, -30);
     const otherDates = Object.keys(dayGoals).sort().reverse();
     for (const d of otherDates) {
-      if (d !== selectedDate) {
+      if (d !== selectedDate && d >= cutoffDateIso) {
         addFromList(dayGoals[d] || []);
       }
     }
     return list;
-  }, [goalsForDay, dayGoals, selectedDate]);
+  }, [goalsForDay, dayGoals, selectedDate, todayIso]);
 
   const sections = useMemo<GoalSection[]>(() => {
     const out: GoalSection[] = [];

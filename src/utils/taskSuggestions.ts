@@ -79,10 +79,15 @@ function levenshtein(a: string, b: string): number {
 export function findTaskUmbrellaSuggestions(
   query: string,
   entries: TimeEntry[],
-  limit = 3
+  limit = 3,
+  options?: { maxAgeDays?: number; nowMs?: number }
 ): TaskSuggestion[] {
   const trimmed = query.trim();
   if (trimmed.length < 2) return [];
+
+  const maxAgeDays = options?.maxAgeDays ?? 30;
+  const nowMs = options?.nowMs ?? Date.now();
+  const cutoffMs = maxAgeDays > 0 ? nowMs - maxAgeDays * 86_400_000 : 0;
 
   const queryLower = trimmed.toLowerCase();
   const queryWords = tokenizeWords(trimmed);
@@ -130,6 +135,8 @@ export function findTaskUmbrellaSuggestions(
   for (const [candLower, info] of aggregated.entries()) {
     // Skip if already exact match (case-insensitive)
     if (candLower === queryLower) continue;
+    // Expire suggestions unused for more than maxAgeDays
+    if (cutoffMs > 0 && info.lastUsedMs > 0 && info.lastUsedMs < cutoffMs) continue;
 
     const candWords = tokenizeWords(info.task);
     const candStems = candWords.map(stemWord).filter(Boolean);
