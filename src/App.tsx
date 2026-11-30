@@ -105,7 +105,6 @@ export const App: React.FC = () => {
     renameDayGoalGroup,
     renameCategory,
     renameSubcategory,
-    updateMorningReminders,
   } = useTrackerStore();
 
   const todayCount = useMemo(() => {
@@ -149,7 +148,6 @@ export const App: React.FC = () => {
             initialDay={morningInitialDay}
             morningNotes={state.morningNotes}
             dayGoals={state.dayGoals}
-            morningReminders={state.morningReminders}
             onChangeNote={setMorningNote}
             onAddDayGoals={addDayGoals}
             onToggleDayGoal={toggleDayGoal}
@@ -159,7 +157,6 @@ export const App: React.FC = () => {
             onReorderDayGoals={reorderDayGoals}
             onSetDayGoalGroup={setDayGoalGroup}
             onRenameDayGoalGroup={renameDayGoalGroup}
-            onUpdateReminders={updateMorningReminders}
           />
         )}
       </main>

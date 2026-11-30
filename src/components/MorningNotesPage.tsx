@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bell,
-  BellOff,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -17,13 +15,7 @@ import {
 import type {
   DayGoalItem,
   GoalRecurrence,
-  MorningReminderSettings,
 } from '../types/tracker';
-import {
-  enableMorningPush,
-  getPushStatus,
-  type PushStatusInfo,
-} from '../utils/pushClient';
 import {
   addDaysIso,
   formatChipDay,
@@ -41,7 +33,6 @@ interface MorningNotesPageProps {
   initialDay?: MorningDayOffset;
   morningNotes: Record<string, string>;
   dayGoals: Record<string, DayGoalItem[]>;
-  morningReminders: MorningReminderSettings;
   onChangeNote: (dateIso: string, text: string) => void;
   onAddDayGoals: (
     dateIso: string,
@@ -62,7 +53,6 @@ interface MorningNotesPageProps {
     group: string | undefined,
   ) => void;
   onRenameDayGoalGroup: (dateIso: string, oldGroup: string, newGroup: string) => void;
-  onUpdateReminders: (patch: Partial<MorningReminderSettings>) => void;
 }
 
 const WEEKDAY_SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const;
@@ -90,7 +80,6 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   initialDay,
   morningNotes,
   dayGoals,
-  morningReminders,
   onChangeNote,
   onAddDayGoals,
   onToggleDayGoal,
@@ -100,7 +89,6 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   onReorderDayGoals,
   onSetDayGoalGroup,
   onRenameDayGoalGroup,
-  onUpdateReminders,
 }) => {
   const todayIso = getLocalDateIso();
   const nextSundayIso = useMemo(() => getNextSundayIso(todayIso), [todayIso]);
@@ -128,13 +116,6 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const goalListRef = useRef<HTMLDivElement | null>(null);
   const draggingIndexRef = useRef<number | null>(null);
 
-  const [pushStatus, setPushStatus] = useState<PushStatusInfo>({
-    state: 'ready',
-    deviceCount: 0,
-  });
-  const [pushMessage, setPushMessage] = useState<string | null>(null);
-  const [enablingPush, setEnablingPush] = useState(false);
-
   useEffect(() => {
     if (initialDay === 'tomorrow') {
       setSelectedDate(addDaysIso(todayIso, 1));
@@ -144,16 +125,6 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       setSelectedDate(todayIso);
     }
   }, [initialDay, todayIso]);
-
-  useEffect(() => {
-    let active = true;
-    void getPushStatus().then((info) => {
-      if (active) setPushStatus(info);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const weekDates = useMemo(
     () => getDateRangeInclusive(todayIso, nextSundayIso),
@@ -382,21 +353,6 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       setPolishError('Network error while polishing notes.');
     } finally {
       setPolishing(false);
-    }
-  };
-
-  const handleEnablePush = async () => {
-    setEnablingPush(true);
-    setPushMessage(null);
-    const res = await enableMorningPush();
-    setEnablingPush(false);
-    setPushMessage(res.message);
-    if (res.ok) {
-      const updated = await getPushStatus();
-      setPushStatus(updated);
-      if (!morningReminders.enabled) {
-        onUpdateReminders({ enabled: true });
-      }
     }
   };
 
@@ -923,70 +879,6 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
           />
         </div>
       )}
-
-      <section className="tt-morning-reminders" aria-label="Day Goals notifications">
-        <div className="tt-morning-rem-top">
-          <button
-            type="button"
-            className={`tt-morning-toggle ${morningReminders.enabled ? 'is-on' : ''}`}
-            onClick={() =>
-              onUpdateReminders({ enabled: !morningReminders.enabled })
-            }
-          >
-            {morningReminders.enabled ? <Bell size={14} /> : <BellOff size={14} />}
-            <span>{morningReminders.enabled ? 'Alerts On' : 'Alerts Off'}</span>
-          </button>
-
-          {pushStatus.state === 'active' ? (
-            <span className="tt-morning-push-badge is-active">
-              <span className="tt-morning-push-dot" aria-hidden="true" />
-              <span>Push Active</span>
-            </span>
-          ) : (
-            <button
-              type="button"
-              className="tt-morning-enable-btn"
-              disabled={enablingPush}
-              onClick={() => void handleEnablePush()}
-            >
-              {enablingPush ? 'Enabling...' : 'Enable Alerts'}
-            </button>
-          )}
-        </div>
-
-        <div className="tt-morning-times">
-          <label className="tt-morning-time-row">
-            <span className="tt-morning-time-label">Write night before</span>
-            <input
-              type="time"
-              className="tt-morning-time-input"
-              value={morningReminders.nightTime}
-              onChange={(e) =>
-                e.target.value && onUpdateReminders({ nightTime: e.target.value })
-              }
-            />
-          </label>
-
-          <label className="tt-morning-time-row">
-            <span className="tt-morning-time-label">Morning alert</span>
-            <input
-              type="time"
-              className="tt-morning-time-input"
-              value={morningReminders.morningTime}
-              onChange={(e) =>
-                e.target.value && onUpdateReminders({ morningTime: e.target.value })
-              }
-            />
-          </label>
-        </div>
-
-        {(pushMessage || pushStatus.state === 'ios-needs-homescreen') && (
-          <div className="tt-morning-hint">
-            {pushMessage ||
-              'On iPhone, add this page to your Home Screen (Share -> Add to Home Screen) so night & morning alerts arrive reliably.'}
-          </div>
-        )}
-      </section>
     </div>
   );
 };
