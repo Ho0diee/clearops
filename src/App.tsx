@@ -115,6 +115,8 @@ export const App: React.FC = () => {
     toggleDayGoal,
     updateDayGoalText,
     deleteDayGoal,
+    archiveMissedDayGoal,
+    carryForwardDayGoal,
     setDayGoalRecurrence,
     setDayGoalNotification,
     reorderDayGoals,
@@ -175,6 +177,8 @@ export const App: React.FC = () => {
             onToggleDayGoal={toggleDayGoal}
             onUpdateDayGoalText={updateDayGoalText}
             onDeleteDayGoal={deleteDayGoal}
+            onArchiveMissedDayGoal={archiveMissedDayGoal}
+            onCarryForwardDayGoal={carryForwardDayGoal}
             onSetDayGoalRecurrence={setDayGoalRecurrence}
             onSetDayGoalNotification={setDayGoalNotification}
             onReorderDayGoals={reorderDayGoals}

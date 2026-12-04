@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
   Bell,
   Check,
   ChevronDown,
@@ -8,6 +9,7 @@ import {
   ChevronUp,
   FolderPlus,
   GripVertical,
+  History,
   Pencil,
   Plus,
   Repeat,
@@ -24,6 +26,7 @@ import {
   formatChipDay,
   formatCleanDate,
   formatHhMmTo12Hour,
+  formatShortDateHeader,
   getDateRangeInclusive,
   getDayOfWeek,
   getLocalDateIso,
@@ -52,6 +55,12 @@ interface MorningNotesPageProps {
   onToggleDayGoal: (dateIso: string, goalId: string) => void;
   onUpdateDayGoalText: (dateIso: string, goalId: string, text: string) => void;
   onDeleteDayGoal: (dateIso: string, goalId: string) => void;
+  onArchiveMissedDayGoal: (sourceDateIso: string, goalId: string) => void;
+  onCarryForwardDayGoal: (
+    sourceDateIso: string,
+    goalId: string,
+    targetDateIso: string,
+  ) => void;
   onSetDayGoalRecurrence: (
     dateIso: string,
     goalId: string,
@@ -261,6 +270,8 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   onToggleDayGoal,
   onUpdateDayGoalText,
   onDeleteDayGoal,
+  onArchiveMissedDayGoal,
+  onCarryForwardDayGoal,
   onSetDayGoalRecurrence,
   onSetDayGoalNotification,
   onReorderDayGoalsByIds,
@@ -282,6 +293,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   });
 
   const [composerMode, setComposerMode] = useState<ComposerMode>('none');
+  const [missedModalOpen, setMissedModalOpen] = useState(false);
   const [newGoalInput, setNewGoalInput] = useState('');
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [editingGoalText, setEditingGoalText] = useState('');
@@ -366,6 +378,45 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       selectedDate > nextSundayIso ? getNextSundayIso(selectedDate) : nextSundayIso,
     [selectedDate, nextSundayIso],
   );
+
+  const missedGoalGroups = useMemo(() => {
+    const groups: Array<{ dateIso: string; label: string; items: DayGoalItem[] }> = [];
+    const earlierDates = Object.keys(dayGoals)
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d < selectedDate)
+      .sort()
+      .reverse();
+
+    for (const d of earlierDates) {
+      const missed = (dayGoals[d] || []).filter(
+        (g) => !g.done && !g.archivedFromMissed,
+      );
+      if (missed.length === 0) continue;
+      const diffFromToday = getCalendarDayDiff(todayIso, d);
+      const shortHeader = formatShortDateHeader(d);
+      const label =
+        diffFromToday === 0
+          ? `Today · ${shortHeader}`
+          : diffFromToday === -1
+          ? `Yesterday · ${shortHeader}`
+          : shortHeader;
+      groups.push({ dateIso: d, label, items: missed });
+    }
+    return groups;
+  }, [dayGoals, selectedDate, todayIso]);
+
+  const totalMissedCount = useMemo(
+    () => missedGoalGroups.reduce((sum, grp) => sum + grp.items.length, 0),
+    [missedGoalGroups],
+  );
+
+  const targetDayShortLabel =
+    dayDiff === 0
+      ? 'Today'
+      : dayDiff === 1
+      ? 'Tomorrow'
+      : dayDiff === -1
+      ? 'Yesterday'
+      : formatShortDateHeader(selectedDate);
 
   const existingGroups = useMemo(() => {
     const seen = new Set<string>();
@@ -1648,28 +1699,41 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
               </div>
             </form>
           ) : (
-            <div className="tt-goals-action-row">
+            <>
+              <div className="tt-goals-action-row">
+                <button
+                  type="button"
+                  className="tt-goals-action-btn is-draft"
+                  onClick={() => {
+                    setPolishError(null);
+                    setComposerMode('draft');
+                  }}
+                >
+                  <Sparkles size={15} />
+                  <span>Draft Notes</span>
+                  {hasDraftText && <span className="tt-goals-draft-dot" aria-hidden="true" />}
+                </button>
+                <button
+                  type="button"
+                  className="tt-goals-action-btn"
+                  onClick={() => setComposerMode('add')}
+                >
+                  <Plus size={15} />
+                  <span>Add Goal</span>
+                </button>
+              </div>
               <button
                 type="button"
-                className="tt-goals-action-btn is-draft"
-                onClick={() => {
-                  setPolishError(null);
-                  setComposerMode('draft');
-                }}
+                className="tt-goals-missed-btn"
+                onClick={() => setMissedModalOpen(true)}
               >
-                <Sparkles size={15} />
-                <span>Draft Notes</span>
-                {hasDraftText && <span className="tt-goals-draft-dot" aria-hidden="true" />}
+                <History size={14} />
+                <span>View Unchecked Goals</span>
+                {totalMissedCount > 0 && (
+                  <span className="tt-goals-missed-count">{totalMissedCount}</span>
+                )}
               </button>
-              <button
-                type="button"
-                className="tt-goals-action-btn"
-                onClick={() => setComposerMode('add')}
-              >
-                <Plus size={15} />
-                <span>Add Goal</span>
-              </button>
-            </div>
+            </>
           )}
         </div>
       </section>
@@ -1718,6 +1782,106 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
           </div>
         );
       })()}
+
+      {missedModalOpen && (
+        <div
+          className="tt-missed-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Unchecked goals from earlier days"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setMissedModalOpen(false);
+            }
+          }}
+        >
+          <div className="tt-missed-modal">
+            <div className="tt-missed-modal-head">
+              <div className="tt-missed-modal-title-wrap">
+                <h2 className="tt-missed-modal-title">Unchecked Goals</h2>
+                <span className="tt-missed-modal-sub">
+                  Missed before {targetDayShortLabel}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="tt-goal-icon-btn"
+                onClick={() => setMissedModalOpen(false)}
+                aria-label="Close unchecked goals"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="tt-missed-modal-body">
+              {missedGoalGroups.length === 0 ? (
+                <div className="tt-missed-empty">
+                  All caught up — no unchecked goals from earlier days.
+                </div>
+              ) : (
+                missedGoalGroups.map((group) => (
+                  <div key={group.dateIso} className="tt-missed-date-group">
+                    <div className="tt-missed-date-label">{group.label}</div>
+                    <div className="tt-missed-date-items">
+                      {group.items.map((goal) => {
+                        const grpTheme = goal.group
+                          ? getDarkGroupTheme(goal.group, goalGroupColors)
+                          : null;
+                        return (
+                          <div key={`${group.dateIso}:${goal.id}`} className="tt-missed-item">
+                            <div className="tt-missed-item-main">
+                              <span className="tt-missed-item-text">{goal.text}</span>
+                              {goal.group && grpTheme && (
+                                <span
+                                  className="tt-missed-group-pill"
+                                  style={{
+                                    color: grpTheme.title,
+                                    backgroundColor: grpTheme.bg,
+                                    borderColor: grpTheme.border,
+                                  }}
+                                >
+                                  {goal.group}
+                                </span>
+                              )}
+                            </div>
+                            <div className="tt-missed-item-actions">
+                              <button
+                                type="button"
+                                className="tt-missed-action-btn is-add"
+                                onClick={() =>
+                                  onCarryForwardDayGoal(
+                                    group.dateIso,
+                                    goal.id,
+                                    selectedDate,
+                                  )
+                                }
+                              >
+                                <Plus size={13} />
+                                <span>Add to {targetDayShortLabel}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="tt-missed-action-btn is-archive"
+                                onClick={() =>
+                                  onArchiveMissedDayGoal(group.dateIso, goal.id)
+                                }
+                                title="Archive forever from this list"
+                              >
+                                <Archive size={13} />
+                                <span>Archive</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {composerMode === 'draft' && (
         <div

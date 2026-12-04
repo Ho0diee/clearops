@@ -136,6 +136,7 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
               typeof item.notifyToken === 'string' && item.notifyToken
                 ? item.notifyToken
                 : undefined,
+            archivedFromMissed: item.archivedFromMissed ? true : undefined,
             createdAtMs: typeof item.createdAtMs === 'number' ? item.createdAtMs : 0,
           }))
           .filter((item) => item.text.length > 0);
@@ -1238,6 +1239,82 @@ export function useTrackerStore() {
     [scheduleSheetSync, updateState]
   );
 
+  const archiveMissedDayGoal = useCallback(
+    (sourceDateIso: string, goalId: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(sourceDateIso)) return;
+      const nowMs = Date.now();
+      updateState(
+        (prev) => {
+          const list = prev.dayGoals[sourceDateIso] || [];
+          if (!list.some((g) => g.id === goalId)) return prev;
+          return {
+            ...prev,
+            dayGoals: {
+              ...prev.dayGoals,
+              [sourceDateIso]: list.map((g) =>
+                g.id === goalId ? { ...g, archivedFromMissed: true } : g
+              ),
+            },
+            updatedAtMs: nowMs,
+          };
+        },
+        true
+      );
+    },
+    [updateState]
+  );
+
+  const carryForwardDayGoal = useCallback(
+    (sourceDateIso: string, goalId: string, targetDateIso: string) => {
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(sourceDateIso) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(targetDateIso)
+      ) {
+        return;
+      }
+      const nowMs = Date.now();
+      let carried = false;
+      updateState(
+        (prev) => {
+          const sourceList = prev.dayGoals[sourceDateIso] || [];
+          const sourceGoal = sourceList.find((g) => g.id === goalId);
+          if (!sourceGoal) return prev;
+          carried = true;
+
+          const updatedSource = sourceList.map((g) =>
+            g.id === goalId ? { ...g, archivedFromMissed: true } : g
+          );
+          const existingTarget = prev.dayGoals[targetDateIso] || [];
+          const newGoal: DayGoalItem = {
+            id: makeGoalId(),
+            text: sourceGoal.text,
+            done: false,
+            ...(sourceGoal.group ? { group: sourceGoal.group } : {}),
+            createdAtMs: nowMs,
+          };
+
+          return {
+            ...prev,
+            dayGoals: {
+              ...prev.dayGoals,
+              [sourceDateIso]: updatedSource,
+              [targetDateIso]:
+                sourceDateIso === targetDateIso
+                  ? [...updatedSource, newGoal]
+                  : [...existingTarget, newGoal],
+            },
+            updatedAtMs: nowMs,
+          };
+        },
+        true
+      );
+      if (carried) {
+        scheduleSheetSync(targetDateIso, 0);
+      }
+    },
+    [scheduleSheetSync, updateState]
+  );
+
   const setDayGoalRecurrence = useCallback(
     (dateIso: string, goalId: string, recurrence: GoalRecurrence) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
@@ -1945,6 +2022,8 @@ export function useTrackerStore() {
     toggleDayGoal,
     updateDayGoalText,
     deleteDayGoal,
+    archiveMissedDayGoal,
+    carryForwardDayGoal,
     setDayGoalRecurrence,
     setDayGoalNotification,
     reorderDayGoals,

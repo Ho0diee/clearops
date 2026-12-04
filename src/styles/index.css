@@ -1299,6 +1299,9 @@ html.is-dark-screen .tt-tab-count {
 .tt-goals-footer {
   border-top: 1px solid #27272a;
   padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .tt-goals-card-head {
@@ -1702,6 +1705,208 @@ html.is-dark-screen .tt-tab-count {
   height: 6px;
   border-radius: 50%;
   background: #f59e0b;
+}
+
+.tt-goals-missed-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid #27272a;
+  background: #141416;
+  color: #a1a1aa;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tt-goals-missed-btn:hover {
+  border-color: #3f3f46;
+  color: #f4f4f5;
+}
+
+.tt-goals-missed-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-missed-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px 12px max(16px, env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 560px) {
+  .tt-missed-modal-backdrop {
+    align-items: center;
+  }
+}
+
+.tt-missed-modal {
+  width: 100%;
+  max-width: 480px;
+  max-height: 78dvh;
+  background: #161618;
+  border: 1px solid #2e2e33;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+
+.tt-missed-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 14px 12px 16px;
+  border-bottom: 1px solid #27272a;
+}
+
+.tt-missed-modal-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tt-missed-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #f4f4f5;
+}
+
+.tt-missed-modal-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: #a1a1aa;
+}
+
+.tt-missed-modal-body {
+  padding: 12px 14px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.tt-missed-empty {
+  padding: 28px 12px;
+  text-align: center;
+  font-size: 14px;
+  color: #a1a1aa;
+}
+
+.tt-missed-date-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tt-missed-date-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #a1a1aa;
+  padding-left: 2px;
+}
+
+.tt-missed-date-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tt-missed-item {
+  border: 1px solid #27272a;
+  background: #1c1c20;
+  border-radius: 12px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.tt-missed-item-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.tt-missed-item-text {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: #f4f4f5;
+  word-break: break-word;
+}
+
+.tt-missed-group-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.tt-missed-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.tt-missed-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tt-missed-action-btn.is-add {
+  flex: 1;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+
+.tt-missed-action-btn.is-archive {
+  border: 1px solid #3f3f46;
+  background: transparent;
+  color: #a1a1aa;
+}
+
+.tt-missed-action-btn.is-archive:hover {
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #f87171;
 }
 
 .tt-goal-composer-box {

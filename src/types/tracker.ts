@@ -69,6 +69,7 @@ export interface DayGoalItem {
   recurrence?: GoalRecurrence;
   notifyAt?: string;
   notifyToken?: string;
+  archivedFromMissed?: boolean;
   createdAtMs: number;
 }
 
