@@ -55,7 +55,7 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const isDark = page === 'morning';
+    const isDark = page !== 'timeline';
     document.documentElement.classList.toggle('is-dark-screen', isDark);
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
@@ -201,7 +201,7 @@ export const App: React.FC = () => {
             className={`tt-tab ${page === 'track' ? 'is-active' : ''}`}
             onClick={() => setPage('track')}
           >
-            <Timer size={16} />
+            <Timer size={20} />
             <span>Track</span>
           </button>
           <button
@@ -209,7 +209,7 @@ export const App: React.FC = () => {
             className={`tt-tab ${page === 'timeline' ? 'is-active' : ''}`}
             onClick={() => setPage('timeline')}
           >
-            <List size={16} />
+            <List size={20} />
             <span>Day Log</span>
             {todayCount > 0 && <span className="tt-tab-count">{todayCount}</span>}
           </button>
@@ -222,7 +222,7 @@ export const App: React.FC = () => {
               setPage('morning');
             }}
           >
-            <Target size={16} />
+            <Target size={20} />
             <span>Day Goals</span>
           </button>
         </div>

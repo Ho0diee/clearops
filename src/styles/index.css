@@ -18,6 +18,34 @@
   --amber-soft: #fffbeb;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Dark design system */
+  --d-bg: #0f0f10;
+  --d-surface: #161618;
+  --d-surface-2: #1e1e22;
+  --d-surface-3: #26262b;
+  --d-line: rgba(255, 255, 255, 0.07);
+  --d-line-strong: rgba(255, 255, 255, 0.12);
+  --d-ink: #f4f4f5;
+  --d-ink-2: #a1a1aa;
+  --d-ink-3: #63636b;
+  --d-accent: #f59e0b;
+  --d-accent-ink: #fbbf24;
+  --d-accent-soft: rgba(245, 158, 11, 0.14);
+  --d-red: #f87171;
+  --d-red-soft: rgba(248, 113, 113, 0.12);
+  --d-green: #4ade80;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
 }
 
 *,
@@ -2693,4 +2721,616 @@ html.is-dark-screen .tt-tab-count {
   border-color: #ffffff;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
   transform: scale(1.08);
+}
+
+/* ==========================================================================
+   Track page (dark redesign)
+   ========================================================================== */
+
+.tk-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  color: var(--d-ink);
+}
+
+.tk-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 20px 2px 0;
+}
+
+.tk-date {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--d-ink);
+}
+
+.tk-day-clock {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--d-ink-3);
+  white-space: nowrap;
+}
+
+.tk-day-clock-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--d-ink-2);
+}
+
+/* Hero */
+.tk-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) 0 var(--space-4);
+}
+
+.tk-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--d-ink-2);
+}
+
+.tk-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--d-ink-3);
+}
+
+.tk-page.is-running .tk-status {
+  color: var(--d-accent-ink);
+}
+
+.tk-page.is-running .tk-status-dot {
+  background: var(--d-accent);
+  animation: tk-pulse 2s ease-in-out infinite;
+}
+
+.tk-page.is-negative .tk-status {
+  color: var(--d-red);
+}
+
+.tk-page.is-negative .tk-status-dot {
+  background: var(--d-red);
+}
+
+@keyframes tk-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.tk-status-sep {
+  color: var(--d-ink-3);
+}
+
+.tk-clock {
+  font-family: var(--font-sans);
+  font-size: clamp(64px, 19vw, 84px);
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1, 'cv11' 1;
+  color: var(--d-ink);
+  transition: color 160ms ease;
+}
+
+.tk-page.is-idle .tk-clock {
+  color: var(--d-ink-3);
+}
+
+.tk-page.is-negative .tk-clock {
+  color: var(--d-red);
+}
+
+.tk-boundary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--d-ink-2);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.tk-boundary svg {
+  color: var(--d-ink-3);
+}
+
+.tk-boundary:not(.is-static):active,
+.tk-boundary.is-open {
+  background: var(--d-surface-2);
+  border-color: var(--d-line-strong);
+  color: var(--d-ink);
+}
+
+.tk-boundary.is-static {
+  cursor: default;
+  color: var(--d-ink-3);
+}
+
+/* Adjust panel */
+.tk-adjust {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--d-surface);
+  border: 1px solid var(--d-line);
+  overflow: hidden;
+}
+
+.tk-adjust-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.tk-adjust-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--d-ink);
+}
+
+.tk-adjust-delta {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--d-accent-ink);
+}
+
+.tk-time-input {
+  align-self: center;
+  width: auto;
+  min-width: 140px;
+  max-width: 100%;
+  height: 48px;
+  padding: 0 18px;
+  border: 1px solid var(--d-line-strong);
+  border-radius: var(--radius-md);
+  background: var(--d-surface-2);
+  color: var(--d-ink);
+  color-scheme: dark;
+  font-family: var(--font-sans);
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.tk-time-input:focus {
+  outline: none;
+  border-color: rgba(245, 158, 11, 0.6);
+}
+
+.tk-nudges {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tk-nudge {
+  min-width: 0;
+  height: 36px;
+  border: 1px solid var(--d-line);
+  border-radius: var(--radius-sm);
+  background: var(--d-surface-2);
+  color: var(--d-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.tk-nudge:active:not(:disabled) {
+  background: var(--d-accent-soft);
+  border-color: rgba(245, 158, 11, 0.4);
+  color: var(--d-accent-ink);
+}
+
+.tk-nudge:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.tk-adjust-error {
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+  color: var(--d-red);
+}
+
+/* Buttons */
+.tk-btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.tk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--d-line-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--d-ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tk-btn.is-primary {
+  border-color: var(--d-accent);
+  background: var(--d-accent);
+  color: #0f0f10;
+}
+
+.tk-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.tk-btn.is-primary:disabled {
+  opacity: 1;
+  border-color: var(--d-line-strong);
+  background: var(--d-surface-2);
+  color: var(--d-ink-3);
+}
+
+.tk-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--d-ink-2);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tk-text-btn:active,
+.tk-text-btn.is-open {
+  color: var(--d-ink);
+}
+
+.tk-page.is-negative .tk-status .tk-text-btn {
+  color: var(--d-ink-2);
+}
+
+.tk-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 56px;
+  border: none;
+  border-radius: var(--radius-md);
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: transform 100ms ease, opacity 100ms ease;
+}
+
+.tk-primary:active {
+  transform: scale(0.985);
+  opacity: 0.92;
+}
+
+.tk-primary.is-start {
+  background: var(--d-accent);
+  color: #0f0f10;
+}
+
+.tk-primary.is-stop {
+  background: var(--d-ink);
+  color: #0f0f10;
+}
+
+/* Form */
+.tk-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--d-surface);
+  border: 1px solid var(--d-line);
+}
+
+.tk-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.tk-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.tk-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--d-ink-2);
+}
+
+.tk-select-wrap {
+  position: relative;
+}
+
+.tk-select,
+.tk-input,
+.tk-textarea {
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--d-surface-2);
+  color: var(--d-ink);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.tk-select {
+  height: 48px;
+  padding: 13px 40px 13px 14px;
+  line-height: 20px;
+  color-scheme: dark;
+  background-image: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.tk-select::picker-icon {
+  display: none;
+}
+
+.tk-select::-ms-expand {
+  display: none;
+}
+
+.tk-select-icon {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--d-ink-3);
+  pointer-events: none;
+}
+
+.tk-input {
+  height: 48px;
+  padding: 0 14px;
+  line-height: 1.25;
+}
+
+.tk-textarea {
+  min-height: 112px;
+  padding: 12px 14px;
+  line-height: 1.5;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.tk-input::placeholder,
+.tk-textarea::placeholder {
+  color: var(--d-ink-3);
+  font-weight: 400;
+}
+
+.tk-select:focus,
+.tk-input:focus,
+.tk-textarea:focus {
+  outline: none;
+  border-color: rgba(245, 158, 11, 0.55);
+  background: var(--d-surface-3);
+}
+
+.tk-input.is-prompt {
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.tk-input.is-prompt:focus {
+  border-color: rgba(248, 113, 113, 0.65);
+}
+
+.tk-inline-form {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.tk-inline-form .tk-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.tk-inline-form .tk-btn {
+  height: 48px;
+  padding: 0 18px;
+}
+
+.tk-feedback {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tk-feedback.is-ok {
+  color: var(--d-green);
+}
+
+.tk-feedback.is-warn {
+  color: var(--d-accent-ink);
+}
+
+.tk-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--d-line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--d-ink-2);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tk-chip:active {
+  background: var(--d-surface-2);
+  color: var(--d-ink);
+}
+
+.tk-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk-chip-count {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--d-ink-3);
+}
+
+/* ==========================================================================
+   Bottom tab bar (iOS style)
+   ========================================================================== */
+
+.tt-bottom-nav {
+  padding: 6px 8px max(6px, calc(env(safe-area-inset-bottom, 0px) - 12px));
+}
+
+.tt-tabs {
+  max-width: 440px;
+  gap: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+}
+
+.tt-tab {
+  position: relative;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 4px 4px;
+  border-radius: 0;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--ink-faint);
+  transition: color 120ms ease;
+}
+
+.tt-tab.is-active {
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+}
+
+.tt-tab-count {
+  position: absolute;
+  top: 2px;
+  left: calc(50% + 8px);
+  min-width: 17px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 10px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+html.is-dark-screen .tt-bottom-nav {
+  background: rgba(15, 15, 16, 0.88);
+  border-top-color: var(--d-line);
+}
+
+html.is-dark-screen .tt-tabs {
+  background: transparent;
+  border: none;
+}
+
+html.is-dark-screen .tt-tab {
+  color: var(--d-ink-3);
+}
+
+html.is-dark-screen .tt-tab.is-active {
+  background: transparent;
+  box-shadow: none;
+  color: var(--d-accent);
+}
+
+html.is-dark-screen .tt-tab-count {
+  background: var(--d-surface-3);
+  color: var(--d-ink);
+}
+
+.tk-clock-sign {
+  margin-right: 0.04em;
+  font-feature-settings: normal;
 }

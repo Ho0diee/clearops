@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Clock, Pencil, Play, Plus, Square, X } from 'lucide-react';
+import { ChevronDown, Pencil, Play, Plus, Square, X } from 'lucide-react';
 import type { ActiveSession, TimeEntry } from '../types/tracker';
 import { findTaskUmbrellaSuggestions } from '../utils/taskSuggestions';
 import {
@@ -232,14 +232,14 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   };
 
   let taskClockText = '00:00:00';
-  let statusText = 'Ready to start';
+  let statusText = 'Ready';
   if (active.mode === 'running') {
     taskClockText = formatHms(Math.max(0, nowMs - active.startedAtMs));
-    statusText = 'Tracking now';
+    statusText = 'Tracking';
   } else if (active.mode === 'negative') {
     const negMs = Math.max(0, nowMs - active.stoppedAtMs);
     taskClockText = `-${formatHms(negMs)}`;
-    statusText = 'Stopped — type what you are doing next';
+    statusText = 'Between tasks';
   }
 
   const focusTaskInput = () => {
@@ -323,217 +323,170 @@ export const TrackPage: React.FC<TrackPageProps> = ({
     onUpdateActiveFields({ notes: value });
   };
 
+  const modeClass =
+    active.mode === 'negative' ? 'is-negative' : active.mode === 'running' ? 'is-running' : 'is-idle';
+
   return (
-    <div className="tt-page">
-      <header className="tt-masthead" aria-label="Date and 6 AM clock">
-        <div className="tt-masthead-date">{dateLabel}</div>
-        <div className="tt-masthead-sixam">
-          <span className="tt-sixam-caption">
-            {isBeforeSixAm ? 'Until 6:00 AM' : 'Since 6:00 AM'}
-          </span>
-          <span className="tt-sixam-sep" aria-hidden="true">
-            ·
-          </span>
-          <span className="tt-sixam-clock">{sinceSixAmFormatted}</span>
+    <div className={`tk-page ${modeClass}`}>
+      <header className="tk-header">
+        <h1 className="tk-date">{dateLabel}</h1>
+        <div className="tk-day-clock" aria-label="Time since 6 AM">
+          <span>{isBeforeSixAm ? 'Until 6 AM' : 'Since 6 AM'}</span>
+          <span className="tk-day-clock-value">{sinceSixAmFormatted}</span>
         </div>
       </header>
 
-      <section
-        className={`tt-card tt-timer-card ${
-          active.mode === 'negative'
-            ? 'is-negative'
-            : active.mode === 'running'
-            ? 'is-running'
-            : ''
-        }`.trim()}
-        aria-label="Active task timer"
-      >
-        <div className="tt-timer-header">
-          <span
-            className={`tt-status-pill ${
-              active.mode === 'negative'
-                ? 'is-negative'
-                : active.mode === 'running'
-                ? 'is-running'
-                : ''
-            }`.trim()}
-          >
-            <span className="tt-status-dot" aria-hidden="true" />
-            <span>{statusText}</span>
-          </span>
-          <div className="tt-timer-header-actions">
-            {activeBoundaryMs !== null && (
+      <section className="tk-hero" aria-label="Active task timer">
+        <div className="tk-status">
+          <span className="tk-status-dot" aria-hidden="true" />
+          <span>{statusText}</span>
+          {active.mode === 'negative' && (
+            <>
+              <span className="tk-status-sep" aria-hidden="true">·</span>
               <button
                 type="button"
-                className={`tt-link-btn tt-adjust-trigger ${isAdjustOpen ? 'is-open' : ''}`}
-                onClick={openAdjustPanel}
-                aria-expanded={isAdjustOpen}
-                title={
-                  active.mode === 'running'
-                    ? 'Adjust when this task started'
-                    : 'Adjust when the previous task ended'
-                }
-              >
-                <Clock size={12} />
-                <span>
-                  {active.mode === 'running' ? 'Started' : 'Ended'}{' '}
-                  {formatShortTime(activeBoundaryMs)}
-                </span>
-                <Pencil size={11} />
-              </button>
-            )}
-            {active.mode === 'negative' && (
-              <button
-                type="button"
-                className="tt-link-btn"
+                className="tk-text-btn"
                 onClick={onResetToIdle}
                 title="End day / stop counting transition time"
               >
                 Reset
               </button>
-            )}
-          </div>
-        </div>
-
-        <div
-          className={`tt-main-clock ${active.mode === 'negative' ? 'is-negative' : ''}`.trim()}
-          aria-live="off"
-        >
-          {taskClockText}
-        </div>
-
-        {isAdjustOpen && activeBoundaryMs !== null && (
-          <div className="tt-time-adjust-panel" role="region" aria-label="Adjust task transition time">
-            <div className="tt-time-adjust-head">
-              <span className="tt-time-adjust-title">
-                {active.mode === 'running' ? 'Adjust start time' : 'Adjust switch time'}
-              </span>
-              <span className="tt-time-adjust-delta">{adjustDeltaLabel}</span>
-            </div>
-
-            <div className="tt-time-adjust-controls">
-              <div className="tt-time-adjust-input-wrap">
-                <input
-                  type="time"
-                  className="tt-time-input"
-                  value={formatTimeInputValue(draftBoundaryMs)}
-                  onChange={(e) => handleDraftTimeInputChange(e.target.value)}
-                  aria-label={
-                    active.mode === 'running' ? 'Current task start time' : 'Previous task end time'
-                  }
-                />
-              </div>
-              <div className="tt-nudge-chips">
-                {NUDGE_MINUTES.map((mins) => {
-                  const candidate = draftBoundaryMs + mins * 60 * 1000;
-                  const disabled =
-                    (mins > 0 && draftBoundaryMs >= nowMs - 1000) ||
-                    (mins < 0 &&
-                      previousEntry !== null &&
-                      candidate <= previousEntry.startMs + 1000);
-                  return (
-                    <button
-                      key={mins}
-                      type="button"
-                      className="tt-nudge-chip"
-                      disabled={disabled}
-                      onClick={() => applyDraftNudge(mins)}
-                    >
-                      {mins > 0 ? `+${mins}m` : `${mins}m`}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {adjustError && <div className="tt-time-adjust-error">{adjustError}</div>}
-
-            <div className="tt-time-adjust-actions">
-              <button
-                type="button"
-                className="tt-btn-sm tt-btn-ghost"
-                onClick={() => setIsAdjustOpen(false)}
-              >
-                <X size={14} strokeWidth={2.5} />
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="tt-btn-sm tt-btn-save"
-                disabled={!canApplyAdjust}
-                onClick={handleApplyAdjust}
-              >
-                <Check size={14} strokeWidth={2.5} />
-                Apply
-              </button>
-            </div>
-          </div>
-        )}
-
-        <button
-          type="button"
-          className={`tt-primary-btn ${
-            active.mode === 'running' ? 'is-stop' : 'is-start'
-          }`}
-          onClick={handlePrimaryAction}
-        >
-          {active.mode === 'running' ? (
-            <>
-              <Square size={18} fill="currentColor" />
-              <span>Stop &amp; Switch Task</span>
-            </>
-          ) : active.mode === 'negative' ? (
-            <>
-              <Play size={18} fill="currentColor" />
-              <span>Start Next Task</span>
-            </>
-          ) : (
-            <>
-              <Play size={18} fill="currentColor" />
-              <span>Start Task</span>
             </>
           )}
-        </button>
+        </div>
 
-        <div className="tt-field-group">
-          <div className="tt-field-label-row">
-            <label className="tt-label" htmlFor="tt-category-select">
+        <div className="tk-clock" aria-live="off">
+          {taskClockText.startsWith('-') ? (
+            <>
+              <span className="tk-clock-sign">−</span>
+              {taskClockText.slice(1)}
+            </>
+          ) : (
+            taskClockText
+          )}
+        </div>
+
+        {activeBoundaryMs !== null ? (
+          <button
+            type="button"
+            className={`tk-boundary ${isAdjustOpen ? 'is-open' : ''}`}
+            onClick={openAdjustPanel}
+            aria-expanded={isAdjustOpen}
+          >
+            <span>
+              {active.mode === 'running' ? 'Started' : 'Stopped'} {formatShortTime(activeBoundaryMs)}
+            </span>
+            <Pencil size={12} />
+          </button>
+        ) : (
+          <span className="tk-boundary is-static">Not tracking</span>
+        )}
+      </section>
+
+      {isAdjustOpen && activeBoundaryMs !== null && (
+        <section className="tk-adjust" aria-label="Adjust task transition time">
+          <div className="tk-adjust-head">
+            <span className="tk-adjust-title">
+              {active.mode === 'running' ? 'Adjust start time' : 'Adjust switch time'}
+            </span>
+            <span className="tk-adjust-delta">{adjustDeltaLabel}</span>
+          </div>
+
+          <input
+            type="time"
+            className="tk-time-input"
+            value={formatTimeInputValue(draftBoundaryMs)}
+            onChange={(e) => handleDraftTimeInputChange(e.target.value)}
+            aria-label={
+              active.mode === 'running' ? 'Current task start time' : 'Previous task end time'
+            }
+          />
+
+          <div className="tk-nudges">
+            {NUDGE_MINUTES.map((mins) => {
+              const candidate = draftBoundaryMs + mins * 60 * 1000;
+              const disabled =
+                (mins > 0 && draftBoundaryMs >= nowMs - 1000) ||
+                (mins < 0 &&
+                  previousEntry !== null &&
+                  candidate <= previousEntry.startMs + 1000);
+              return (
+                <button
+                  key={mins}
+                  type="button"
+                  className="tk-nudge"
+                  disabled={disabled}
+                  onClick={() => applyDraftNudge(mins)}
+                >
+                  {mins > 0 ? `+${mins}` : `${mins}`}
+                </button>
+              );
+            })}
+          </div>
+
+          {adjustError && <div className="tk-adjust-error">{adjustError}</div>}
+
+          <div className="tk-btn-row">
+            <button type="button" className="tk-btn" onClick={() => setIsAdjustOpen(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="tk-btn is-primary"
+              disabled={!canApplyAdjust}
+              onClick={handleApplyAdjust}
+            >
+              Apply
+            </button>
+          </div>
+        </section>
+      )}
+
+      <button
+        type="button"
+        className={`tk-primary ${active.mode === 'running' ? 'is-stop' : 'is-start'}`}
+        onClick={handlePrimaryAction}
+      >
+        {active.mode === 'running' ? (
+          <>
+            <Square size={16} fill="currentColor" />
+            <span>Switch task</span>
+          </>
+        ) : (
+          <>
+            <Play size={17} fill="currentColor" />
+            <span>{active.mode === 'negative' ? 'Start next task' : 'Start'}</span>
+          </>
+        )}
+      </button>
+
+      <section className="tk-form" aria-label="Task details">
+        <div className="tk-field">
+          <div className="tk-field-head">
+            <label className="tk-label" htmlFor="tt-category-select">
               Category
             </label>
             <button
               type="button"
-              className={`tt-link-btn tt-add-cat-trigger ${isAddingCategory ? 'is-open' : ''}`}
+              className={`tk-text-btn ${isAddingCategory ? 'is-open' : ''}`}
               onClick={() => {
                 setIsAddingCategory((prev) => !prev);
                 setNewCategoryName('');
               }}
               aria-expanded={isAddingCategory}
             >
-              <Plus size={12} />
-              <span>New</span>
+              {isAddingCategory ? <X size={13} /> : <Plus size={13} />}
+              <span>{isAddingCategory ? 'Cancel' : 'New'}</span>
             </button>
           </div>
-          <select
-            id="tt-category-select"
-            className="tt-select"
-            value={currentCategory}
-            onFocus={alignFormViewport}
-            onChange={(e) => handleCategoryChange(e.target.value)}
-          >
-            {selectOptions.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </select>
 
-          {isAddingCategory && (
-            <form className="tt-add-cat-form" onSubmit={(e) => void handleSubmitNewCategory(e)}>
+          {isAddingCategory ? (
+            <form className="tk-inline-form" onSubmit={(e) => void handleSubmitNewCategory(e)}>
               <input
                 id="tt-new-category-input"
                 type="text"
-                className="tt-input tt-add-cat-input"
-                placeholder="New category name…"
+                className="tk-input"
+                placeholder="Category name"
                 value={newCategoryName}
                 autoFocus
                 disabled={addingCategoryBusy}
@@ -542,30 +495,34 @@ export const TrackPage: React.FC<TrackPageProps> = ({
               />
               <button
                 type="submit"
-                className="tt-btn-sm tt-btn-save"
+                className="tk-btn is-primary"
                 disabled={!newCategoryName.trim() || addingCategoryBusy}
               >
                 {addingCategoryBusy ? 'Adding…' : 'Add'}
               </button>
-              <button
-                type="button"
-                className="tt-btn-sm tt-btn-ghost"
-                disabled={addingCategoryBusy}
-                onClick={() => {
-                  setIsAddingCategory(false);
-                  setNewCategoryName('');
-                }}
-              >
-                Cancel
-              </button>
             </form>
+          ) : (
+            <div className="tk-select-wrap">
+              <select
+                id="tt-category-select"
+                className="tk-select"
+                value={currentCategory}
+                onFocus={alignFormViewport}
+                onChange={(e) => handleCategoryChange(e.target.value)}
+              >
+                {selectOptions.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={16} className="tk-select-icon" aria-hidden="true" />
+            </div>
           )}
 
           {categoryFeedback && (
             <div
-              className={`tt-cat-feedback ${
-                categoryFeedback.kind === 'ok' ? 'is-ok' : 'is-warn'
-              }`}
+              className={`tk-feedback ${categoryFeedback.kind === 'ok' ? 'is-ok' : 'is-warn'}`}
               role="status"
             >
               {categoryFeedback.text}
@@ -573,21 +530,17 @@ export const TrackPage: React.FC<TrackPageProps> = ({
           )}
         </div>
 
-        <div ref={formAnchorRef} className="tt-field-group">
-          <label className="tt-label" htmlFor="tt-exact-task">
-            {active.mode === 'negative'
-              ? 'Exact task next'
-              : 'Exact task'}
+        <div ref={formAnchorRef} className="tk-field">
+          <label className="tk-label" htmlFor="tt-exact-task">
+            {active.mode === 'negative' ? 'Next task' : 'Task'}
           </label>
           <input
             ref={taskInputRef}
             id="tt-exact-task"
             type="text"
-            className={`tt-input ${active.mode === 'negative' ? 'is-negative-prompt' : ''}`.trim()}
+            className={`tk-input ${active.mode === 'negative' ? 'is-prompt' : ''}`.trim()}
             placeholder={
-              active.mode === 'negative'
-                ? 'Type exact task you are switching to…'
-                : 'What exact task are you doing?'
+              active.mode === 'negative' ? 'What are you switching to?' : 'What are you working on?'
             }
             value={currentTask}
             onFocus={alignFormViewport}
@@ -595,34 +548,31 @@ export const TrackPage: React.FC<TrackPageProps> = ({
           />
 
           {taskSuggestions.length > 0 && (
-            <div className="tt-nudge-row" aria-live="polite">
-              <span className="tt-nudge-label">Use previous:</span>
-              <div className="tt-nudge-pills">
-                {taskSuggestions.map((s) => (
-                  <button
-                    key={s.task}
-                    type="button"
-                    className="tt-nudge-pill"
-                    onClick={() => handleTaskChange(s.task)}
-                  >
-                    <span>{s.task}</span>
-                    <span className="tt-nudge-count">{s.count}×</span>
-                  </button>
-                ))}
-              </div>
+            <div className="tk-suggest" aria-live="polite">
+              {taskSuggestions.map((s) => (
+                <button
+                  key={s.task}
+                  type="button"
+                  className="tk-chip"
+                  onClick={() => handleTaskChange(s.task)}
+                >
+                  <span className="tk-chip-text">{s.task}</span>
+                  <span className="tk-chip-count">{s.count}</span>
+                </button>
+              ))}
             </div>
           )}
         </div>
 
-        <div className="tt-field-group">
-          <label className="tt-label" htmlFor="tt-task-notes">
-            Exact notes
+        <div className="tk-field">
+          <label className="tk-label" htmlFor="tt-task-notes">
+            Notes
           </label>
           <textarea
             id="tt-task-notes"
-            className={`tt-textarea ${active.mode === 'negative' ? 'is-negative-prompt' : ''}`.trim()}
-            rows={5}
-            placeholder="Exact details of what you are doing…"
+            className="tk-textarea"
+            rows={4}
+            placeholder="Details, links, progress…"
             value={currentNotes}
             onFocus={alignFormViewport}
             onChange={(e) => handleNotesChange(e.target.value)}
