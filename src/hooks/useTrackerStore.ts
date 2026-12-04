@@ -1103,10 +1103,14 @@ export function useTrackerStore() {
         notes?: string;
         startMs?: number;
         endMs?: number;
+        adjustPrevEntryId?: string | null;
+        adjustNextEntryId?: string | null;
+        adjustLiveStart?: boolean;
       }
     ) => {
       const nowMs = Date.now();
-      const target = stateRef.current.entries.find((e) => e.id === entryId);
+      const prev = stateRef.current;
+      const target = prev.entries.find((e) => e.id === entryId);
       if (!target) return;
 
       const nextStartMs =
@@ -1116,31 +1120,76 @@ export function useTrackerStore() {
       if (nextEndMs <= nextStartMs) return;
 
       const nextDate = getLocalDateIso(nextStartMs);
-      const nextEntries = stateRef.current.entries.map((entry) =>
-        entry.id === entryId
-          ? {
-              ...entry,
-              date: nextDate,
-              startMs: nextStartMs,
-              endMs: nextEndMs,
-              category: patch.category !== undefined ? patch.category : entry.category,
-              task: patch.task !== undefined ? patch.task : entry.task,
-              notes: patch.notes !== undefined ? patch.notes : entry.notes,
-              updatedAtMs: nowMs,
-            }
-          : entry
-      );
+      const affectedDates = new Set<string>([target.date, nextDate]);
+
+      const nextEntries = prev.entries.map((entry) => {
+        if (entry.id === entryId) {
+          return {
+            ...entry,
+            date: nextDate,
+            startMs: nextStartMs,
+            endMs: nextEndMs,
+            category: patch.category !== undefined ? patch.category : entry.category,
+            task: patch.task !== undefined ? patch.task : entry.task,
+            notes: patch.notes !== undefined ? patch.notes : entry.notes,
+            updatedAtMs: nowMs,
+          };
+        }
+        if (
+          patch.adjustPrevEntryId &&
+          entry.id === patch.adjustPrevEntryId &&
+          nextStartMs > entry.startMs + 1000
+        ) {
+          affectedDates.add(entry.date);
+          return {
+            ...entry,
+            endMs: nextStartMs,
+            updatedAtMs: nowMs,
+          };
+        }
+        if (
+          patch.adjustNextEntryId &&
+          entry.id === patch.adjustNextEntryId &&
+          entry.endMs > nextEndMs + 1000
+        ) {
+          const updatedNextDate = getLocalDateIso(nextEndMs);
+          affectedDates.add(entry.date);
+          affectedDates.add(updatedNextDate);
+          return {
+            ...entry,
+            date: updatedNextDate,
+            startMs: nextEndMs,
+            updatedAtMs: nowMs,
+          };
+        }
+        return entry;
+      });
+
+      let nextActive = prev.active;
+      if (patch.adjustLiveStart && prev.active.mode === 'running') {
+        const clampedLiveStart = Math.min(nextEndMs, nowMs);
+        nextActive = {
+          ...prev.active,
+          startedAtMs: clampedLiveStart,
+        };
+        affectedDates.add(getLocalDateIso(nowMs));
+      }
+
       const nextState: TrackerState = {
-        ...stateRef.current,
+        ...prev,
         entries: nextEntries,
+        active: nextActive,
         updatedAtMs: nowMs,
       };
       stateRef.current = nextState;
       saveLocalState(nextState);
       setState(nextState);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
       void pushToCloud(nextState);
 
-      const affectedDates = new Set<string>([target.date, nextDate]);
       for (const d of affectedDates) {
         scheduleSheetSync(d, 0);
       }
