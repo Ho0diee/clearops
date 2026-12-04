@@ -1,11 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="g" cx="38%" cy="28%" r="80%">
-      <stop offset="0%" stop-color="#21211F"/>
-      <stop offset="100%" stop-color="#111110"/>
-    </radialGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c1c20"/>
+      <stop offset="1" stop-color="#0c0c0e"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fcd34d"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="url(#g)"/>
-  <circle cx="32" cy="32" r="21.5" fill="none" stroke="#FAF9F5" stroke-opacity="0.12" stroke-width="1.5"/>
-  <circle cx="32" cy="32" r="11.2" fill="#FAF9F5"/>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="30"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="url(#amber)" stroke-width="30"
+    stroke-linecap="round" stroke-dasharray="785.40 942.48"
+    transform="rotate(-90 256 256)"/>
+  <line x1="256" y1="256" x2="188.5" y2="217.0" stroke="#f4f4f5" stroke-width="26" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="24" fill="#f4f4f5"/>
 </svg>
