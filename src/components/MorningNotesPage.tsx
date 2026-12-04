@@ -44,6 +44,31 @@ import {
 export type MorningDayOffset = 'yesterday' | 'today' | 'tomorrow';
 type ComposerMode = 'none' | 'draft' | 'add';
 
+const GOALS_EXPANDED_GROUPS_KEY = 'timetrack_goals_expanded_groups_v1';
+
+function loadExpandedGoalGroups(): Set<string> {
+  try {
+    const raw = localStorage.getItem(GOALS_EXPANDED_GROUPS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is string => typeof v === 'string'));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveExpandedGoalGroups(values: Set<string>): void {
+  try {
+    localStorage.setItem(
+      GOALS_EXPANDED_GROUPS_KEY,
+      JSON.stringify(Array.from(values).slice(-200)),
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
 interface MorningNotesPageProps {
   initialDay?: MorningDayOffset;
   initialDate?: string;
@@ -331,8 +356,14 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [polishing, setPolishing] = useState(false);
   const [polishError, setPolishError] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null);
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() =>
+    loadExpandedGoalGroups(),
+  );
   const goalListRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    saveExpandedGoalGroups(expandedGroups);
+  }, [expandedGroups]);
   const activeDragRef = useRef<ActiveDragState | null>(null);
   const sectionsRef = useRef<GoalSection[]>([]);
 

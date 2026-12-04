@@ -61,6 +61,41 @@ interface TimelinePageProps {
 
 type DayLogViewMode = 'by-time' | 'by-category';
 
+const TL_VIEW_MODE_KEY = 'timetrack_tl_view_mode_v1';
+const TL_COLLAPSED_IDS_KEY = 'timetrack_tl_collapsed_ids_v1';
+const TL_EXPANDED_CATS_KEY = 'timetrack_tl_expanded_cats_v1';
+const TL_EXPANDED_SUBS_KEY = 'timetrack_tl_expanded_subs_v1';
+
+function loadStoredSet(key: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is string => typeof v === 'string'));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveStoredSet(key: string, values: Set<string>): void {
+  try {
+    const arr = Array.from(values).slice(-200);
+    localStorage.setItem(key, JSON.stringify(arr));
+  } catch {
+    /* ignore storage quota issues */
+  }
+}
+
+function loadStoredViewMode(): DayLogViewMode {
+  try {
+    const raw = localStorage.getItem(TL_VIEW_MODE_KEY);
+    return raw === 'by-time' ? 'by-time' : 'by-category';
+  } catch {
+    return 'by-category';
+  }
+}
+
 interface SubcategorySessionItem {
   id: string;
   entry: TimeEntry | null;
@@ -97,14 +132,16 @@ export function TimelinePage({
   onSetCategoryColor,
 }: TimelinePageProps) {
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateIso());
-  const [viewMode, setViewMode] = useState<DayLogViewMode>('by-category');
+  const [viewMode, setViewMode] = useState<DayLogViewMode>(() => loadStoredViewMode());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
-  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
-    () => new Set(),
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() =>
+    loadStoredSet(TL_COLLAPSED_IDS_KEY),
   );
-  const [expandedSubcategories, setExpandedSubcategories] = useState<Set<string>>(
-    () => new Set(),
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(() =>
+    loadStoredSet(TL_EXPANDED_CATS_KEY),
+  );
+  const [expandedSubcategories, setExpandedSubcategories] = useState<Set<string>>(() =>
+    loadStoredSet(TL_EXPANDED_SUBS_KEY),
   );
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editCategory, setEditCategory] = useState('');
@@ -123,6 +160,26 @@ export function TimelinePage({
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TL_VIEW_MODE_KEY, viewMode);
+    } catch {
+      /* ignore */
+    }
+  }, [viewMode]);
+
+  useEffect(() => {
+    saveStoredSet(TL_COLLAPSED_IDS_KEY, collapsedIds);
+  }, [collapsedIds]);
+
+  useEffect(() => {
+    saveStoredSet(TL_EXPANDED_CATS_KEY, expandedCategories);
+  }, [expandedCategories]);
+
+  useEffect(() => {
+    saveStoredSet(TL_EXPANDED_SUBS_KEY, expandedSubcategories);
+  }, [expandedSubcategories]);
 
   const todayIso = getLocalDateIso(nowMs);
   const isToday = selectedDate === todayIso;
