@@ -410,7 +410,6 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const noteText = morningNotes[selectedDate] ?? '';
   const hasDraftText = noteText.trim().length > 0;
   const cleanDate = formatCleanDate(selectedDate);
-  const canGoForward = selectedDate < nextSundayIso;
   const dayDiff = getCalendarDayDiff(todayIso, selectedDate);
   const relativeDateLabel =
     dayDiff === 0
@@ -421,7 +420,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       ? 'Yesterday'
       : dayDiff < -1
       ? `${Math.abs(dayDiff)} days ago`
-      : 'Through Next Sunday';
+      : `In ${dayDiff} days`;
 
   const repeatUntilSunday = useMemo(
     () =>
@@ -1467,8 +1466,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
         <button
           type="button"
           className="tt-goals-arrow"
-          disabled={!canGoForward}
-          onClick={() => canGoForward && handleSelectDate(addDaysIso(selectedDate, 1))}
+          onClick={() => handleSelectDate(addDaysIso(selectedDate, 1))}
           aria-label="Next day"
         >
           <ChevronRight size={18} />
