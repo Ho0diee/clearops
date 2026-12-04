@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { AutoGrowInput } from './AutoGrowInput';
+import { DayTimelineSheet, type DayTimelineItem } from './DayTimelineSheet';
 import { ActiveSession, TimeEntry } from '../types/tracker';
 import {
   CATEGORY_COLOR_PALETTE,
@@ -133,6 +134,7 @@ export function TimelinePage({
 }: TimelinePageProps) {
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateIso());
   const [viewMode, setViewMode] = useState<DayLogViewMode>(() => loadStoredViewMode());
+  const [dayViewOpen, setDayViewOpen] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() =>
     loadStoredSet(TL_COLLAPSED_IDS_KEY),
@@ -548,7 +550,15 @@ export function TimelinePage({
     const entryColor = getCategoryColor(entry.category, categoryColors);
 
     return (
-      <div key={entry.id} className="tt-card tt-entry-card">
+      <div
+        key={entry.id}
+        className="tt-card tt-entry-card is-tinted"
+        style={{
+          backgroundColor: entryColor.bg,
+          borderColor: entryColor.border,
+          borderLeftColor: entryColor.accent,
+        }}
+      >
         <div className="tt-entry-top">
           <button
             type="button"
@@ -621,9 +631,17 @@ export function TimelinePage({
   const renderLiveCard = () => {
     if (!showLiveToday || active.mode !== 'running') return null;
     const isExpanded = !collapsedIds.has('__live__');
+    const liveColor = getCategoryColor(active.category, categoryColors);
 
     return (
-      <div className="tt-card tt-entry-card is-live">
+      <div
+        className="tt-card tt-entry-card is-live is-tinted"
+        style={{
+          backgroundColor: liveColor.bg,
+          borderColor: liveColor.border,
+          borderLeftColor: liveColor.accent,
+        }}
+      >
         <div className="tt-entry-top">
           <button
             type="button"
@@ -641,7 +659,16 @@ export function TimelinePage({
             </div>
             <div className="tt-entry-category-row">
               <div className="tt-entry-cat-task">
-                <span className="tt-category-chip is-live">{active.category}</span>
+                <span
+                  className="tt-category-chip"
+                  style={{
+                    backgroundColor: liveColor.chipBg,
+                    borderColor: liveColor.border,
+                    color: liveColor.text,
+                  }}
+                >
+                  {active.category}
+                </span>
                 {active.task && <span className="tt-task-title">{active.task}</span>}
               </div>
               <span className="tt-live-tag">Live</span>
@@ -704,6 +731,30 @@ export function TimelinePage({
       ? ((nowMs - dayStartMs) / DAY_SPAN_MS) * 100
       : null;
 
+  const timelineItems = useMemo<DayTimelineItem[]>(() => {
+    const list: DayTimelineItem[] = dayEntries.map((e) => ({
+      id: e.id,
+      start: e.startMs,
+      end: e.endMs,
+      category: e.category,
+      task: e.task,
+      notes: e.notes,
+      live: false,
+    }));
+    if (showLiveToday && active.mode === 'running') {
+      list.push({
+        id: '__live__',
+        start: active.startedAtMs,
+        end: nowMs,
+        category: active.category,
+        task: active.task,
+        notes: active.notes,
+        live: true,
+      });
+    }
+    return list;
+  }, [dayEntries, showLiveToday, active, nowMs]);
+
   const relativeDayLabel = (() => {
     const [ty, tm, td] = todayIso.split('-').map(Number);
     const [sy, sm, sd] = selectedDate.split('-').map(Number);
@@ -761,26 +812,33 @@ export function TimelinePage({
           </div>
         </div>
 
-        <div className="tl-daybar" aria-hidden="true">
-          {dayBarBlocks.map((b) => (
-            <span
-              key={b.id}
-              className={`tl-daybar-block ${b.live ? 'is-live' : ''}`}
-              style={{
-                left: `${b.left}%`,
-                width: `${b.width}%`,
-                backgroundColor: getCategoryColor(b.category, categoryColors).accent,
-              }}
-            />
-          ))}
-          {nowPct !== null && <span className="tl-daybar-now" style={{ left: `${nowPct}%` }} />}
-        </div>
-        <div className="tl-daybar-ticks" aria-hidden="true">
-          <span>6a</span>
-          <span>12p</span>
-          <span>6p</span>
-          <span>12a</span>
-        </div>
+        <button
+          type="button"
+          className="tl-daybar-btn"
+          onClick={() => setDayViewOpen(true)}
+          aria-label="Open zoomable day timeline"
+        >
+          <div className="tl-daybar" aria-hidden="true">
+            {dayBarBlocks.map((b) => (
+              <span
+                key={b.id}
+                className={`tl-daybar-block ${b.live ? 'is-live' : ''}`}
+                style={{
+                  left: `${b.left}%`,
+                  width: `${b.width}%`,
+                  backgroundColor: getCategoryColor(b.category, categoryColors).accent,
+                }}
+              />
+            ))}
+            {nowPct !== null && <span className="tl-daybar-now" style={{ left: `${nowPct}%` }} />}
+          </div>
+          <div className="tl-daybar-ticks" aria-hidden="true">
+            <span>6a</span>
+            <span>12p</span>
+            <span>6p</span>
+            <span>12a</span>
+          </div>
+        </button>
 
         <div className="tt-log-view-switcher" role="tablist" aria-label="Day log view mode">
           <button
@@ -1177,6 +1235,19 @@ export function TimelinePage({
             </div>
           )}
         </section>
+      )}
+
+      {dayViewOpen && (
+        <DayTimelineSheet
+          title={formatShortDateHeader(selectedDate)}
+          subtitle={`${formatDurationBrief(totalTrackedMs)} tracked · ${relativeDayLabel}`}
+          dayStartMs={dayStartMs}
+          items={timelineItems}
+          nowMs={nowMs}
+          isToday={isToday}
+          getColor={(cat) => getCategoryColor(cat, categoryColors)}
+          onClose={() => setDayViewOpen(false)}
+        />
       )}
     </div>
   );
