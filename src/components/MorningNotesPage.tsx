@@ -1721,17 +1721,19 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                   <span>Add Goal</span>
                 </button>
               </div>
-              <button
-                type="button"
-                className="tt-goals-missed-btn"
-                onClick={() => setMissedModalOpen(true)}
-              >
-                <History size={14} />
-                <span>View Unchecked Goals</span>
-                {totalMissedCount > 0 && (
-                  <span className="tt-goals-missed-count">{totalMissedCount}</span>
-                )}
-              </button>
+              {dayDiff === 0 && (
+                <button
+                  type="button"
+                  className="tt-goals-missed-btn"
+                  onClick={() => setMissedModalOpen(true)}
+                >
+                  <History size={14} />
+                  <span>View Unchecked Goals</span>
+                  {totalMissedCount > 0 && (
+                    <span className="tt-goals-missed-count">{totalMissedCount}</span>
+                  )}
+                </button>
+              )}
             </>
           )}
         </div>
@@ -1782,7 +1784,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
         );
       })()}
 
-      {missedModalOpen && (
+      {dayDiff === 0 && missedModalOpen && (
         <div
           className="tt-missed-modal-backdrop"
           role="dialog"
