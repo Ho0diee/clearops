@@ -25,14 +25,20 @@ export const AutoGrowInput = forwardRef<HTMLTextAreaElement, AutoGrowInputProps>
     forwardedRef,
   ) {
     const innerRef = useRef<HTMLTextAreaElement | null>(null);
+    const lastWidthRef = useRef<number>(0);
 
     useImperativeHandle(forwardedRef, () => innerRef.current as HTMLTextAreaElement);
 
     const syncHeight = () => {
       const el = innerRef.current;
       if (!el) return;
+      const prevScrollY = window.scrollY;
       el.style.height = '0px';
       el.style.height = `${el.scrollHeight}px`;
+      lastWidthRef.current = el.clientWidth;
+      if (window.scrollY !== prevScrollY) {
+        window.scrollTo(0, prevScrollY);
+      }
     };
 
     useLayoutEffect(() => {
@@ -49,7 +55,12 @@ export const AutoGrowInput = forwardRef<HTMLTextAreaElement, AutoGrowInputProps>
           /* ignore */
         }
       }
-      const handleResize = () => syncHeight();
+      const handleResize = () => {
+        const cur = innerRef.current;
+        if (cur && cur.clientWidth !== lastWidthRef.current) {
+          syncHeight();
+        }
+      };
       window.addEventListener('resize', handleResize);
       return () => window.removeEventListener('resize', handleResize);
     }, [moveCursorToEndOnMount]);

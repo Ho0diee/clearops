@@ -55,9 +55,13 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
   const [pxPerHour, setPxPerHour] = useState(DEFAULT_PX_PER_HOUR);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const pinchRef = useRef<{ dist: number; px: number; anchorMs: number; focalY: number } | null>(
     null,
   );
+  const pinchRafRef = useRef<number | null>(null);
+  const pendingPinchPxRef = useRef<number | null>(null);
   const anchorRef = useRef<{ ms: number; focalY: number } | null>(null);
   const didInitialScroll = useRef(false);
 
@@ -104,22 +108,62 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
 
   const selected = sorted.find((it) => it.id === selectedId) ?? null;
 
-  // Lock page scroll + Escape to close.
+  // Lock page scroll + Escape to close (runs once on mount/unmount, never on 1s ticks).
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     const blockGesture = (e: Event) => e.preventDefault();
     window.addEventListener('keydown', onKey);
-    document.addEventListener('gesturestart', blockGesture);
+    document.addEventListener('gesturestart', blockGesture, { passive: false });
+    document.addEventListener('gesturechange', blockGesture, { passive: false });
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKey);
       document.removeEventListener('gesturestart', blockGesture);
+      document.removeEventListener('gesturechange', blockGesture);
+      if (pinchRafRef.current !== null) {
+        window.cancelAnimationFrame(pinchRafRef.current);
+        pinchRafRef.current = null;
+      }
     };
-  }, [onClose]);
+  }, []);
+
+  // Non-passive touchmove listener so two-finger pinch doesn't fight iOS Safari's scroll compositor.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+
+    const handleNativeTouchMove = (e: TouchEvent) => {
+      const pinch = pinchRef.current;
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY,
+      );
+      const ratio = dist / Math.max(1, pinch.dist);
+      pendingPinchPxRef.current = clamp(pinch.px * ratio, MIN_PX_PER_HOUR, MAX_PX_PER_HOUR);
+      if (pinchRafRef.current === null) {
+        pinchRafRef.current = window.requestAnimationFrame(() => {
+          pinchRafRef.current = null;
+          const nextPx = pendingPinchPxRef.current;
+          const activePinch = pinchRef.current;
+          if (nextPx !== null && activePinch) {
+            anchorRef.current = { ms: activePinch.anchorMs, focalY: activePinch.focalY };
+            setPxPerHour(nextPx);
+          }
+        });
+      }
+    };
+
+    el.addEventListener('touchmove', handleNativeTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('touchmove', handleNativeTouchMove);
+    };
+  }, []);
 
   // Initial scroll: now (today) or first entry.
   useLayoutEffect(() => {
@@ -167,17 +211,11 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
     };
   };
 
-  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    const pinch = pinchRef.current;
-    if (!pinch || e.touches.length !== 2) return;
-    const ratio = touchDist(e.touches) / Math.max(1, pinch.dist);
-    const nextPx = clamp(pinch.px * ratio, MIN_PX_PER_HOUR, MAX_PX_PER_HOUR);
-    anchorRef.current = { ms: pinch.anchorMs, focalY: pinch.focalY };
-    setPxPerHour(nextPx);
-  };
-
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length < 2) pinchRef.current = null;
+    if (e.touches.length < 2) {
+      pinchRef.current = null;
+      pendingPinchPxRef.current = null;
+    }
   };
 
   const showHalfHours = pxPerHour >= 150;
@@ -219,7 +257,6 @@ export const DayTimelineSheet: React.FC<DayTimelineSheetProps> = ({
         ref={scrollRef}
         className="dt-scroll"
         onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
         onClick={(e) => {
