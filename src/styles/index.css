@@ -1269,19 +1269,19 @@ html.is-dark-screen .tt-tab-count {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
   font-size: 12px;
+  line-height: 1.25;
   font-weight: 600;
   color: #a1a1aa;
 }
 
 .tt-goals-date-sub.is-today {
-  margin-top: 2px;
-  padding: 3px 10px;
-  border-radius: 999px;
   background: rgba(245, 158, 11, 0.16);
-  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-color: rgba(245, 158, 11, 0.45);
   color: #fbbf24;
-  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
@@ -1291,7 +1291,6 @@ html.is-dark-screen .tt-tab-count {
   height: 6px;
   border-radius: 50%;
   background: #f59e0b;
-  box-shadow: 0 0 6px rgba(245, 158, 11, 0.8);
 }
 
 .tt-goals-week-strip {
@@ -1332,7 +1331,6 @@ html.is-dark-screen .tt-tab-count {
   background: #f59e0b;
   border-color: #f59e0b;
   color: #0f0f10;
-  box-shadow: 0 0 14px rgba(245, 158, 11, 0.38);
 }
 
 .tt-goals-week-wd {
