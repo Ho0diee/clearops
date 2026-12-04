@@ -92,6 +92,15 @@ function formatRecurrenceBadge(rec: GoalRecurrence | undefined): string | null {
   return names.length > 0 ? names.join(', ') : null;
 }
 
+function getCalendarDayDiff(fromIso: string, toIso: string): number {
+  const [fy, fm, fd] = fromIso.split('-').map(Number);
+  const [ty, tm, td] = toIso.split('-').map(Number);
+  if (!fy || !fm || !fd || !ty || !tm || !td) return 0;
+  const fromUtc = Date.UTC(fy, fm - 1, fd);
+  const toUtc = Date.UTC(ty, tm - 1, td);
+  return Math.round((toUtc - fromUtc) / 86_400_000);
+}
+
 interface IndexedGoal {
   goal: DayGoalItem;
   flatIdx: number;
@@ -292,6 +301,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const goalListRef = useRef<HTMLDivElement | null>(null);
+  const activeWeekPillRef = useRef<HTMLButtonElement | null>(null);
   const activeDragRef = useRef<ActiveDragState | null>(null);
   const sectionsRef = useRef<GoalSection[]>([]);
 
@@ -320,10 +330,18 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     }
   }, [initialDate, initialDay, todayIso]);
 
-  const weekDates = useMemo(
-    () => getDateRangeInclusive(todayIso, nextSundayIso),
-    [todayIso, nextSundayIso],
-  );
+  const weekDates = useMemo(() => {
+    const startIso = selectedDate < todayIso ? selectedDate : todayIso;
+    return getDateRangeInclusive(startIso, nextSundayIso);
+  }, [selectedDate, todayIso, nextSundayIso]);
+
+  useEffect(() => {
+    activeWeekPillRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      inline: 'center',
+      block: 'nearest',
+    });
+  }, [selectedDate]);
 
   const goalsForDay = dayGoals[selectedDate] || [];
   const doneCount = goalsForDay.filter((g) => g.done).length;
@@ -331,9 +349,17 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const hasDraftText = noteText.trim().length > 0;
   const cleanDate = formatCleanDate(selectedDate);
   const canGoForward = selectedDate < nextSundayIso;
-  const isPastDay = selectedDate < todayIso;
-  const isTomorrow = selectedDate === addDaysIso(todayIso, 1);
-  const isToday = selectedDate === todayIso;
+  const dayDiff = getCalendarDayDiff(todayIso, selectedDate);
+  const relativeDateLabel =
+    dayDiff === 0
+      ? 'Today'
+      : dayDiff === 1
+      ? 'Tomorrow'
+      : dayDiff === -1
+      ? 'Yesterday'
+      : dayDiff < -1
+      ? `${Math.abs(dayDiff)} days ago`
+      : 'Through Next Sunday';
 
   const repeatUntilSunday = useMemo(
     () =>
@@ -1291,22 +1317,10 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
           <ChevronLeft size={18} />
         </button>
 
-        <button
-          type="button"
-          className="tt-goals-date-btn"
-          onClick={() => handleSelectDate(todayIso)}
-        >
+        <div className="tt-goals-date-btn">
           <h1 className="tt-morning-date">{cleanDate}</h1>
-          <span className="tt-goals-date-sub">
-            {isToday
-              ? 'Today'
-              : isTomorrow
-              ? 'Tomorrow'
-              : isPastDay
-              ? 'Past day · Tap to return to Today'
-              : 'Through Next Sunday'}
-          </span>
-        </button>
+          <span className="tt-goals-date-sub">{relativeDateLabel}</span>
+        </div>
 
         <button
           type="button"
@@ -1328,6 +1342,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
           return (
             <button
               key={d}
+              ref={active ? activeWeekPillRef : null}
               type="button"
               role="tab"
               aria-selected={active}

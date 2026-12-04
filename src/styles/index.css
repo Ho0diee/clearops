@@ -1199,7 +1199,6 @@ html.is-dark-screen .tt-tab-count {
   background: transparent;
   padding: 2px 6px;
   text-align: center;
-  cursor: pointer;
   font-family: inherit;
   display: flex;
   flex-direction: column;
