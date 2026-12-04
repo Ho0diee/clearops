@@ -252,7 +252,9 @@ jobs:
             -scheme Intuition \
             -configuration Release \
             -destination "generic/platform=iOS" \
-            -archivePath "$RUNNER_TEMP/Intuition.xcarchive"
+            -archivePath "$RUNNER_TEMP/Intuition.xcarchive" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Distribution"
 
       - name: Export and upload to TestFlight
         run: |
