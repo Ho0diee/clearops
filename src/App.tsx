@@ -55,7 +55,7 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const isDark = page !== 'timeline';
+    const isDark = true;
     document.documentElement.classList.toggle('is-dark-screen', isDark);
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {

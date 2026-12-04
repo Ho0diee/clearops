@@ -480,7 +480,7 @@ export function TimelinePage({
             ) : (
               <div className="tt-notes-row">
                 <p className={`tt-entry-notes ${entry.notes ? '' : 'is-empty'}`}>
-                  {entry.notes || 'No notes recorded'}
+                  {entry.notes || 'No notes'}
                 </p>
                 <div className="tt-entry-actions">
                   <button
@@ -550,47 +550,126 @@ export function TimelinePage({
   const totalSessionCount = dayEntries.length + (showLiveToday ? 1 : 0);
   const hasAnyContent = dayEntries.length > 0 || showLiveToday || showNegativeToday;
 
+  const DAY_SPAN_MS = 18 * 60 * 60 * 1000;
+  const dayStartMs = useMemo(() => {
+    const [y, m, d] = selectedDate.split('-').map(Number);
+    return new Date(y, (m || 1) - 1, d || 1, 6, 0, 0, 0).getTime();
+  }, [selectedDate]);
+
+  const dayBarBlocks = useMemo(() => {
+    const raw: Array<{ id: string; start: number; end: number; category: string; live: boolean }> =
+      dayEntries.map((e) => ({
+        id: e.id,
+        start: e.startMs,
+        end: e.endMs,
+        category: e.category,
+        live: false,
+      }));
+    if (showLiveToday && active.mode === 'running') {
+      raw.push({
+        id: '__live__',
+        start: active.startedAtMs,
+        end: nowMs,
+        category: active.category,
+        live: true,
+      });
+    }
+    const dayEndMs = dayStartMs + DAY_SPAN_MS;
+    return raw
+      .map((b) => {
+        const s = Math.max(b.start, dayStartMs);
+        const e = Math.min(b.end, dayEndMs);
+        if (e <= s) return null;
+        return {
+          ...b,
+          left: ((s - dayStartMs) / DAY_SPAN_MS) * 100,
+          width: Math.max(0.6, ((e - s) / DAY_SPAN_MS) * 100),
+        };
+      })
+      .filter((b): b is NonNullable<typeof b> => b !== null);
+  }, [dayEntries, showLiveToday, active, nowMs, dayStartMs, DAY_SPAN_MS]);
+
+  const nowPct =
+    isToday && nowMs >= dayStartMs && nowMs <= dayStartMs + DAY_SPAN_MS
+      ? ((nowMs - dayStartMs) / DAY_SPAN_MS) * 100
+      : null;
+
+  const relativeDayLabel = (() => {
+    const [ty, tm, td] = todayIso.split('-').map(Number);
+    const [sy, sm, sd] = selectedDate.split('-').map(Number);
+    const diff = Math.round(
+      (Date.UTC(sy, sm - 1, sd) - Date.UTC(ty, tm - 1, td)) / 86_400_000,
+    );
+    if (diff === 0) return 'Today';
+    if (diff === -1) return 'Yesterday';
+    if (diff === 1) return 'Tomorrow';
+    return diff < 0 ? `${Math.abs(diff)} days ago` : `In ${diff} days`;
+  })();
+
   return (
-    <div className="tt-page">
-      <section className="tt-card tt-date-nav-card">
-        <div className="tt-date-nav">
-          <button
-            type="button"
-            className="tt-nav-arrow"
-            onClick={() => setSelectedDate((d) => addDaysIso(d, -1))}
-            aria-label="Previous day"
-          >
-            <ChevronLeft size={18} />
-          </button>
-          <button
-            type="button"
-            className="tt-date-center-btn"
-            onClick={() => setSelectedDate(todayIso)}
-          >
-            <span className="tt-date-title">{formatShortDateHeader(selectedDate)}</span>
-          </button>
-          <button
-            type="button"
-            className="tt-nav-arrow"
-            onClick={() => setSelectedDate((d) => addDaysIso(d, 1))}
-            aria-label="Next day"
-          >
-            <ChevronRight size={18} />
-          </button>
+    <div className="tt-page tl-page">
+      <header className="tl-header">
+        <button
+          type="button"
+          className="tl-arrow"
+          onClick={() => setSelectedDate((d) => addDaysIso(d, -1))}
+          aria-label="Previous day"
+        >
+          <ChevronLeft size={18} />
+        </button>
+        <div className="tl-title-wrap">
+          <h1 className="tl-title">{formatShortDateHeader(selectedDate)}</h1>
+          <span className={`tl-sub ${isToday ? 'is-today' : ''}`}>{relativeDayLabel}</span>
+        </div>
+        <button
+          type="button"
+          className="tl-arrow"
+          onClick={() => setSelectedDate((d) => addDaysIso(d, 1))}
+          aria-label="Next day"
+        >
+          <ChevronRight size={18} />
+        </button>
+      </header>
+
+      <section className="tl-summary" aria-label="Day summary">
+        <div className="tl-stats">
+          <div className="tl-stat">
+            <span className="tl-stat-value">{formatDurationBrief(totalTrackedMs)}</span>
+            <span className="tl-stat-label">Tracked</span>
+          </div>
+          <div className="tl-stat">
+            <span className="tl-stat-value">{totalSessionCount}</span>
+            <span className="tl-stat-label">
+              {totalSessionCount === 1 ? 'Session' : 'Sessions'}
+            </span>
+          </div>
+          <div className={`tl-stat ${gapReport.totalGapMs > 0 ? 'is-warn' : ''}`}>
+            <span className="tl-stat-value">
+              {gapReport.totalGapMs > 0 ? formatDurationBrief(gapReport.totalGapMs) : '—'}
+            </span>
+            <span className="tl-stat-label">Unlogged</span>
+          </div>
         </div>
 
-        <div className="tt-summary-strip">
-          <div>
-            Total tracked <strong>{formatDurationBrief(totalTrackedMs)}</strong>
-            {' · '}
-            {totalSessionCount} {totalSessionCount === 1 ? 'session' : 'sessions'}
-          </div>
-          {gapReport.totalGapMs > 0 && (
-            <span className="tt-gap-badge is-warn">
-              <AlertCircle size={13} />
-              {formatDurationBrief(gapReport.totalGapMs)} unlogged
-            </span>
-          )}
+        <div className="tl-daybar" aria-hidden="true">
+          {dayBarBlocks.map((b) => (
+            <span
+              key={b.id}
+              className={`tl-daybar-block ${b.live ? 'is-live' : ''}`}
+              style={{
+                left: `${b.left}%`,
+                width: `${b.width}%`,
+                backgroundColor: getCategoryColor(b.category).accent,
+              }}
+            />
+          ))}
+          {nowPct !== null && <span className="tl-daybar-now" style={{ left: `${nowPct}%` }} />}
+        </div>
+        <div className="tl-daybar-ticks" aria-hidden="true">
+          <span>6a</span>
+          <span>12p</span>
+          <span>6p</span>
+          <span>12a</span>
         </div>
 
         <div className="tt-log-view-switcher" role="tablist" aria-label="Day log view mode">
@@ -602,7 +681,7 @@ export function TimelinePage({
             onClick={() => setViewMode('by-time')}
           >
             <List size={15} />
-            By Time
+            By time
           </button>
           <button
             type="button"
@@ -612,14 +691,14 @@ export function TimelinePage({
             onClick={() => setViewMode('by-category')}
           >
             <Layers size={15} />
-            By Category
+            By category
           </button>
         </div>
       </section>
 
       {!hasAnyContent ? (
         <div className="tt-card tt-empty-day">
-          No entries recorded on {formatShortDateHeader(selectedDate)}.
+          No entries on {formatShortDateHeader(selectedDate)}.
         </div>
       ) : viewMode === 'by-category' ? (
         <section className="tt-timeline-list">
@@ -699,7 +778,7 @@ export function TimelinePage({
                         <div className="tt-cat-accordion-left">
                           <span className="tt-cat-group-name">{group.category}</span>
                           <span className="tt-cat-accordion-count">
-                            · {subCount} {subCount === 1 ? 'subcategory' : 'subcategories'}
+                            {subCount}
                           </span>
                         </div>
                         <div className="tt-cat-accordion-right">
@@ -903,7 +982,7 @@ export function TimelinePage({
                                           <p className="tt-entry-notes">{item.notes}</p>
                                         ) : (
                                           <p className="tt-entry-notes is-empty">
-                                            No notes recorded
+                                            No notes
                                           </p>
                                         )}
                                       </>
@@ -924,7 +1003,7 @@ export function TimelinePage({
 
           {showNegativeToday && active.mode === 'negative' && (
             <div className="tt-transition-row">
-              Task Switching Gap · -{formatHms(Math.max(0, nowMs - active.stoppedAtMs))}
+              Between tasks · −{formatHms(Math.max(0, nowMs - active.stoppedAtMs))}
             </div>
           )}
         </section>
@@ -939,7 +1018,7 @@ export function TimelinePage({
                 {gapMs > 1000 && (
                   <div className="tt-gap-divider">
                     <AlertCircle size={13} />
-                    Unlogged gap · {formatDurationBrief(gapMs)}
+                    Unlogged · {formatDurationBrief(gapMs)}
                   </div>
                 )}
                 {renderEntryCard(entry)}
@@ -953,7 +1032,7 @@ export function TimelinePage({
             active.startedAtMs - dayEntries[dayEntries.length - 1].endMs > 1000 && (
               <div className="tt-gap-divider">
                 <AlertCircle size={13} />
-                Unlogged gap ·{' '}
+                Unlogged ·{' '}
                 {formatDurationBrief(
                   active.startedAtMs - dayEntries[dayEntries.length - 1].endMs,
                 )}
@@ -964,7 +1043,7 @@ export function TimelinePage({
 
           {showNegativeToday && active.mode === 'negative' && (
             <div className="tt-transition-row">
-              Task Switching Gap · -{formatHms(Math.max(0, nowMs - active.stoppedAtMs))}
+              Between tasks · −{formatHms(Math.max(0, nowMs - active.stoppedAtMs))}
             </div>
           )}
         </section>

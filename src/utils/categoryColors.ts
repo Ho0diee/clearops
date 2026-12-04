@@ -6,87 +6,29 @@ export interface CategoryColorTheme {
   chipBg: string;
 }
 
+function darkTheme(rgb: string, accent: string, text: string): CategoryColorTheme {
+  return {
+    bg: `rgba(${rgb}, 0.07)`,
+    border: `rgba(${rgb}, 0.2)`,
+    accent,
+    text,
+    chipBg: `rgba(${rgb}, 0.14)`,
+  };
+}
+
+// Dark-theme palette: muted 400 accents with soft tinted surfaces.
+// Order is preserved so every category keeps the same hue it always had.
 const PALETTE: CategoryColorTheme[] = [
-  // 0: Emerald
-  {
-    bg: '#ecfdf5',
-    border: '#a7f3d0',
-    accent: '#059669',
-    text: '#065f46',
-    chipBg: '#d1fae5',
-  },
-  // 1: Cobalt
-  {
-    bg: '#eff6ff',
-    border: '#bfdbfe',
-    accent: '#2563eb',
-    text: '#1e40af',
-    chipBg: '#dbeafe',
-  },
-  // 2: Amber
-  {
-    bg: '#fffbeb',
-    border: '#fde68a',
-    accent: '#d97706',
-    text: '#92400e',
-    chipBg: '#fef3c7',
-  },
-  // 3: Rose
-  {
-    bg: '#fff1f2',
-    border: '#fecdd3',
-    accent: '#e11d48',
-    text: '#9f1239',
-    chipBg: '#ffe4e6',
-  },
-  // 4: Teal
-  {
-    bg: '#f0fdfa',
-    border: '#99f6e4',
-    accent: '#0d9488',
-    text: '#115e59',
-    chipBg: '#ccfbf1',
-  },
-  // 5: Violet
-  {
-    bg: '#f5f3ff',
-    border: '#ddd6fe',
-    accent: '#7c3aed',
-    text: '#5b21b6',
-    chipBg: '#ede9fe',
-  },
-  // 6: Orange
-  {
-    bg: '#fff7ed',
-    border: '#fed7aa',
-    accent: '#ea580c',
-    text: '#9a3412',
-    chipBg: '#ffedd5',
-  },
-  // 7: Sky
-  {
-    bg: '#f0f9ff',
-    border: '#bae6fd',
-    accent: '#0284c7',
-    text: '#075985',
-    chipBg: '#e0f2fe',
-  },
-  // 8: Lime
-  {
-    bg: '#f7fee7',
-    border: '#d9f99d',
-    accent: '#65a30d',
-    text: '#3f6212',
-    chipBg: '#ecfccb',
-  },
-  // 9: Fuchsia
-  {
-    bg: '#fdf4ff',
-    border: '#f5d0fe',
-    accent: '#c026d3',
-    text: '#86198f',
-    chipBg: '#fae8ff',
-  },
+  darkTheme('52, 211, 153', '#34d399', '#a7f3d0'), // 0: Emerald
+  darkTheme('96, 165, 250', '#60a5fa', '#bfdbfe'), // 1: Blue
+  darkTheme('251, 191, 36', '#fbbf24', '#fde68a'), // 2: Amber
+  darkTheme('251, 113, 133', '#fb7185', '#fecdd3'), // 3: Rose
+  darkTheme('45, 212, 191', '#2dd4bf', '#99f6e4'), // 4: Teal
+  darkTheme('167, 139, 250', '#a78bfa', '#ddd6fe'), // 5: Violet
+  darkTheme('251, 146, 60', '#fb923c', '#fed7aa'), // 6: Orange
+  darkTheme('56, 189, 248', '#38bdf8', '#bae6fd'), // 7: Sky
+  darkTheme('163, 230, 53', '#a3e635', '#d9f99d'), // 8: Lime
+  darkTheme('232, 121, 249', '#e879f9', '#f5d0fe'), // 9: Fuchsia
 ];
 
 const KNOWN_INDEX_BY_KEY: Record<string, number> = {

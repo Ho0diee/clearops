@@ -10,6 +10,7 @@ import {
   FolderPlus,
   GripVertical,
   History,
+  MoreHorizontal,
   Pencil,
   Plus,
   Repeat,
@@ -315,6 +316,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [openRepeatGoalId, setOpenRepeatGoalId] = useState<string | null>(null);
   const [openGroupGoalId, setOpenGroupGoalId] = useState<string | null>(null);
   const [openNotifyGoalId, setOpenNotifyGoalId] = useState<string | null>(null);
+  const [openMenuGoalId, setOpenMenuGoalId] = useState<string | null>(null);
   const [notifyTimeDraft, setNotifyTimeDraft] = useState('09:00');
   const [pushStatus, setPushStatus] = useState<PushStatusInfo | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
@@ -496,6 +498,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     setOpenRepeatGoalId(null);
     setOpenGroupGoalId(null);
     setOpenNotifyGoalId(null);
+    setOpenMenuGoalId(null);
     setRenamingGroupName(null);
     setEditingGoalId(null);
     setPolishError(null);
@@ -1038,6 +1041,8 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     const isNotifyOpen = openNotifyGoalId === goal.id;
     const isNotifyActive = Boolean(goal.notifyAt) || isNotifyOpen;
     const isEditing = editingGoalId === goal.id;
+    const isMenuOpen =
+      openMenuGoalId === goal.id || isGroupOpen || isRepeatOpen || isNotifyOpen;
     const isDragging =
       activeDrag?.kind === 'goal' && activeDrag.goalId === goal.id;
     const goalDrop = activeDrag?.kind === 'goal' ? activeDrag.goalDrop : null;
@@ -1112,7 +1117,12 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
             )}
             {(badge || goal.notifyAt) && (
               <div className="tt-goal-badges">
-                {badge && <span className="tt-goal-repeat-badge">{badge}</span>}
+                {badge && (
+                  <span className="tt-goal-repeat-badge">
+                    <Repeat size={11} />
+                    <span>{badge}</span>
+                  </span>
+                )}
                 {goal.notifyAt && (
                   <span className="tt-goal-notify-badge">
                     <Bell size={10} />
@@ -1126,40 +1136,64 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
           <div className="tt-goal-actions">
             <button
               type="button"
-              className={`tt-goal-icon-btn ${
-                goal.group || isGroupOpen ? 'is-active' : ''
-              }`}
-              onClick={() => handleOpenGroupPicker(goal)}
-              aria-label="Group goal"
+              className={`tt-goal-icon-btn ${isMenuOpen ? 'is-active' : ''}`}
+              onClick={() => {
+                if (isMenuOpen) {
+                  setOpenMenuGoalId(null);
+                  setOpenGroupGoalId(null);
+                  setOpenRepeatGoalId(null);
+                  setOpenNotifyGoalId(null);
+                } else {
+                  setOpenMenuGoalId(goal.id);
+                }
+              }}
+              aria-label="Goal options"
+              aria-expanded={isMenuOpen}
             >
-              <FolderPlus size={15} />
-            </button>
-            <button
-              type="button"
-              className={`tt-goal-icon-btn ${isRepeatActive ? 'is-active' : ''}`}
-              onClick={() => handleOpenRepeatPicker(goal)}
-              aria-label="Repeat goal"
-            >
-              <Repeat size={15} />
-            </button>
-            <button
-              type="button"
-              className={`tt-goal-icon-btn ${isNotifyActive ? 'is-active' : ''}`}
-              onClick={() => handleOpenNotifyPicker(goal)}
-              aria-label="Set notification"
-            >
-              <Bell size={15} />
-            </button>
-            <button
-              type="button"
-              className="tt-goal-icon-btn is-danger"
-              onClick={() => onDeleteDayGoal(selectedDate, goal.id)}
-              aria-label="Delete goal"
-            >
-              <Trash2 size={15} />
+              <MoreHorizontal size={18} />
             </button>
           </div>
         </div>
+
+        {isMenuOpen && (
+          <div className="tt-goal-menu" role="group" aria-label="Goal options">
+            <button
+              type="button"
+              className={`tt-goal-menu-btn ${isGroupOpen ? 'is-active' : ''}`}
+              onClick={() => handleOpenGroupPicker(goal)}
+            >
+              <FolderPlus size={14} />
+              <span>Folder</span>
+            </button>
+            <button
+              type="button"
+              className={`tt-goal-menu-btn ${isRepeatOpen ? 'is-active' : ''}`}
+              onClick={() => handleOpenRepeatPicker(goal)}
+            >
+              <Repeat size={14} />
+              <span>Repeat</span>
+            </button>
+            <button
+              type="button"
+              className={`tt-goal-menu-btn ${isNotifyOpen ? 'is-active' : ''}`}
+              onClick={() => handleOpenNotifyPicker(goal)}
+            >
+              <Bell size={14} />
+              <span>Remind</span>
+            </button>
+            <button
+              type="button"
+              className="tt-goal-menu-btn is-danger"
+              onClick={() => {
+                setOpenMenuGoalId(null);
+                onDeleteDayGoal(selectedDate, goal.id);
+              }}
+            >
+              <Trash2 size={14} />
+              <span>Delete</span>
+            </button>
+          </div>
+        )}
 
         {isGroupOpen && (
           <div className="tt-goal-group-panel">
@@ -1427,13 +1461,21 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       <section className="tt-goals-card" aria-label="Goals checklist">
         <div className="tt-goals-main">
           <div className="tt-goals-card-head">
-            <span className="tt-goals-card-title">Day Goals</span>
+            <span className="tt-goals-card-title">Goals</span>
             {goalsForDay.length > 0 && (
               <span className="tt-goals-counter">
-                {doneCount}/{goalsForDay.length} done
+                {doneCount} of {goalsForDay.length}
               </span>
             )}
           </div>
+          {goalsForDay.length > 0 && (
+            <div className="tt-goals-progress" aria-hidden="true">
+              <span
+                className="tt-goals-progress-fill"
+                style={{ width: `${Math.round((doneCount / goalsForDay.length) * 100)}%` }}
+              />
+            </div>
+          )}
 
           {goalsForDay.length === 0 ? (
             <div className="tt-goals-empty">
