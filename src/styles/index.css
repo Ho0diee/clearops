@@ -3259,7 +3259,7 @@ html.is-dark-screen .tt-tab-count {
    ========================================================================== */
 
 .tt-bottom-nav {
-  padding: 6px 8px max(6px, calc(env(safe-area-inset-bottom, 0px) - 12px));
+  padding: 6px 8px max(10px, calc(env(safe-area-inset-bottom, 0px) - 6px));
 }
 
 .tt-tabs {
