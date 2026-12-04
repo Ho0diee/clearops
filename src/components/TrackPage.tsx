@@ -41,7 +41,6 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   const [idleNotes, setIdleNotes] = useState<string>('');
   const [isAdjustOpen, setIsAdjustOpen] = useState(false);
   const [draftBoundaryMs, setDraftBoundaryMs] = useState<number>(0);
-  const [linkPrevious, setLinkPrevious] = useState(true);
   const taskInputRef = useRef<HTMLInputElement | null>(null);
   const formAnchorRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -158,11 +157,6 @@ export const TrackPage: React.FC<TrackPageProps> = ({
     return best;
   }, [activeBoundaryMs, entries]);
 
-  const isPreviousContiguous =
-    previousEntry !== null &&
-    activeBoundaryMs !== null &&
-    Math.abs(activeBoundaryMs - previousEntry.endMs) <= 2 * 60 * 1000;
-
   useEffect(() => {
     setIsAdjustOpen(false);
   }, [active.mode]);
@@ -174,16 +168,12 @@ export const TrackPage: React.FC<TrackPageProps> = ({
       return;
     }
     setDraftBoundaryMs(activeBoundaryMs);
-    setLinkPrevious(isPreviousContiguous);
     setIsAdjustOpen(true);
   };
 
   const applyDraftNudge = (deltaMinutes: number) => {
     const nextMs = Math.min(draftBoundaryMs + deltaMinutes * 60 * 1000, nowMs);
     setDraftBoundaryMs(nextMs);
-    if (previousEntry && nextMs < previousEntry.endMs) {
-      setLinkPrevious(true);
-    }
   };
 
   const handleDraftTimeInputChange = (hhmm: string) => {
@@ -191,9 +181,6 @@ export const TrackPage: React.FC<TrackPageProps> = ({
     const parsed = parseTimeInputNearMs(hhmm, draftBoundaryMs || activeBoundaryMs, nowMs);
     if (parsed === null) return;
     setDraftBoundaryMs(parsed);
-    if (previousEntry && parsed < previousEntry.endMs) {
-      setLinkPrevious(true);
-    }
   };
 
   const adjustError = useMemo<string | null>(() => {
@@ -201,11 +188,11 @@ export const TrackPage: React.FC<TrackPageProps> = ({
     if (draftBoundaryMs > nowMs + 30_000) {
       return 'Cannot set a time in the future.';
     }
-    if (linkPrevious && previousEntry && draftBoundaryMs <= previousEntry.startMs + 1000) {
+    if (previousEntry && draftBoundaryMs <= previousEntry.startMs + 1000) {
       return `Must be after previous task started (${formatShortTime(previousEntry.startMs)}).`;
     }
     return null;
-  }, [isAdjustOpen, activeBoundaryMs, draftBoundaryMs, nowMs, linkPrevious, previousEntry]);
+  }, [isAdjustOpen, activeBoundaryMs, draftBoundaryMs, nowMs, previousEntry]);
 
   const adjustDeltaLabel = useMemo(() => {
     if (activeBoundaryMs === null) return '';
@@ -225,7 +212,7 @@ export const TrackPage: React.FC<TrackPageProps> = ({
     if (!canApplyAdjust) return;
     onAdjustActiveBoundary(
       draftBoundaryMs,
-      linkPrevious && previousEntry ? previousEntry.id : null
+      previousEntry ? previousEntry.id : null
     );
     setIsAdjustOpen(false);
   };
@@ -377,22 +364,23 @@ export const TrackPage: React.FC<TrackPageProps> = ({
             </div>
 
             <div className="tt-time-adjust-controls">
-              <input
-                type="time"
-                className="tt-input tt-time-input"
-                value={formatTimeInputValue(draftBoundaryMs)}
-                onChange={(e) => handleDraftTimeInputChange(e.target.value)}
-                aria-label={
-                  active.mode === 'running' ? 'Current task start time' : 'Previous task end time'
-                }
-              />
+              <div className="tt-time-adjust-input-wrap">
+                <input
+                  type="time"
+                  className="tt-time-input"
+                  value={formatTimeInputValue(draftBoundaryMs)}
+                  onChange={(e) => handleDraftTimeInputChange(e.target.value)}
+                  aria-label={
+                    active.mode === 'running' ? 'Current task start time' : 'Previous task end time'
+                  }
+                />
+              </div>
               <div className="tt-nudge-chips">
                 {NUDGE_MINUTES.map((mins) => {
                   const candidate = draftBoundaryMs + mins * 60 * 1000;
                   const disabled =
                     (mins > 0 && draftBoundaryMs >= nowMs - 1000) ||
                     (mins < 0 &&
-                      linkPrevious &&
                       previousEntry !== null &&
                       candidate <= previousEntry.startMs + 1000);
                   return (
@@ -410,32 +398,9 @@ export const TrackPage: React.FC<TrackPageProps> = ({
               </div>
             </div>
 
-            {previousEntry && (
-              <label className="tt-time-adjust-link-row">
-                <input
-                  type="checkbox"
-                  checked={linkPrevious}
-                  onChange={(e) => setLinkPrevious(e.target.checked)}
-                />
-                <span className="tt-time-adjust-link-text">
-                  <span className="tt-time-adjust-link-label">
-                    Also adjust previous task end
-                  </span>
-                  <span className="tt-time-adjust-link-meta">
-                    {previousEntry.task || previousEntry.category} ·{' '}
-                    {formatShortTime(previousEntry.startMs)} –{' '}
-                    {formatShortTime(previousEntry.endMs)}
-                    {linkPrevious && Math.abs(draftBoundaryMs - previousEntry.endMs) >= 1000
-                      ? ` → ${formatShortTime(draftBoundaryMs)}`
-                      : ''}
-                  </span>
-                </span>
-              </label>
-            )}
-
             {adjustError && <div className="tt-time-adjust-error">{adjustError}</div>}
 
-            <div className="tt-edit-actions">
+            <div className="tt-time-adjust-actions">
               <button
                 type="button"
                 className="tt-btn-sm tt-btn-ghost"
