@@ -91,6 +91,15 @@ interface MorningNotesPageProps {
 
 const WEEKDAY_SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const;
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const WEEKDAY_FULL = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
 
 function formatRecurrenceBadge(rec: GoalRecurrence | undefined): string | null {
   if (!rec || rec.kind !== 'custom-days') return null;
@@ -377,7 +386,12 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   );
 
   const missedGoalGroups = useMemo(() => {
-    const groups: Array<{ dateIso: string; label: string; items: DayGoalItem[] }> = [];
+    const groups: Array<{
+      dateIso: string;
+      label: string;
+      weekday: string;
+      items: DayGoalItem[];
+    }> = [];
     const earlierDates = Object.keys(dayGoals)
       .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d < selectedDate)
       .sort()
@@ -389,14 +403,15 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       );
       if (missed.length === 0) continue;
       const diffFromToday = getCalendarDayDiff(todayIso, d);
-      const shortHeader = formatShortDateHeader(d);
+      const fullHeader = formatCleanDate(d);
+      const weekday = WEEKDAY_FULL[getDayOfWeek(d)] ?? '';
       const label =
         diffFromToday === 0
-          ? `Today · ${shortHeader}`
+          ? `Today · ${fullHeader}`
           : diffFromToday === -1
-          ? `Yesterday · ${shortHeader}`
-          : shortHeader;
-      groups.push({ dateIso: d, label, items: missed });
+          ? `Yesterday · ${fullHeader}`
+          : fullHeader;
+      groups.push({ dateIso: d, label, weekday, items: missed });
     }
     return groups;
   }, [dayGoals, selectedDate, todayIso]);
@@ -1832,18 +1847,25 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                           <div key={`${group.dateIso}:${goal.id}`} className="tt-missed-item">
                             <div className="tt-missed-item-main">
                               <span className="tt-missed-item-text">{goal.text}</span>
-                              {goal.group && grpTheme && (
-                                <span
-                                  className="tt-missed-group-pill"
-                                  style={{
-                                    color: grpTheme.title,
-                                    backgroundColor: grpTheme.bg,
-                                    borderColor: grpTheme.border,
-                                  }}
-                                >
-                                  {goal.group}
-                                </span>
-                              )}
+                              <div className="tt-missed-item-meta">
+                                {group.weekday && (
+                                  <span className="tt-missed-day-pill">
+                                    {group.weekday}
+                                  </span>
+                                )}
+                                {goal.group && grpTheme && (
+                                  <span
+                                    className="tt-missed-group-pill"
+                                    style={{
+                                      color: grpTheme.title,
+                                      backgroundColor: grpTheme.bg,
+                                      borderColor: grpTheme.border,
+                                    }}
+                                  >
+                                    {goal.group}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                             <div className="tt-missed-item-actions">
                               <button
@@ -1859,6 +1881,17 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                               >
                                 <Plus size={13} />
                                 <span>Add to {targetDayShortLabel}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="tt-missed-action-btn is-done"
+                                onClick={() =>
+                                  onToggleDayGoal(group.dateIso, goal.id)
+                                }
+                                title={`Mark done on ${group.label}`}
+                              >
+                                <Check size={13} strokeWidth={2.5} />
+                                <span>Mark Done</span>
                               </button>
                               <button
                                 type="button"
