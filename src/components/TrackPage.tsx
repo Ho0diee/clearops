@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Clock, Pencil, Play, Square, X } from 'lucide-react';
+import { Check, Clock, Pencil, Play, Plus, Square, X } from 'lucide-react';
 import type { ActiveSession, TimeEntry } from '../types/tracker';
 import { findTaskUmbrellaSuggestions } from '../utils/taskSuggestions';
 import {
@@ -21,6 +21,12 @@ interface TrackPageProps {
   onUpdateActiveFields: (patch: { category?: string; task?: string; notes?: string }) => void;
   onResetToIdle: () => void;
   onAdjustActiveBoundary: (newBoundaryMs: number, adjustPreviousEntryId?: string | null) => void;
+  onAddCategory: (name: string) => Promise<{
+    ok: boolean;
+    category?: string;
+    syncedToSheet?: boolean;
+    error?: string;
+  }>;
 }
 
 const NUDGE_MINUTES = [-30, -15, -10, -5, 5] as const;
@@ -34,6 +40,7 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   onUpdateActiveFields,
   onResetToIdle,
   onAdjustActiveBoundary,
+  onAddCategory,
 }) => {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [idleCategory, setIdleCategory] = useState<string>(categories[0] || 'Self Inprovement');
@@ -41,6 +48,13 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   const [idleNotes, setIdleNotes] = useState<string>('');
   const [isAdjustOpen, setIsAdjustOpen] = useState(false);
   const [draftBoundaryMs, setDraftBoundaryMs] = useState<number>(0);
+  const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [addingCategoryBusy, setAddingCategoryBusy] = useState(false);
+  const [categoryFeedback, setCategoryFeedback] = useState<{
+    kind: 'ok' | 'warn';
+    text: string;
+  } | null>(null);
   const taskInputRef = useRef<HTMLInputElement | null>(null);
   const formAnchorRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -259,6 +273,40 @@ export const TrackPage: React.FC<TrackPageProps> = ({
     onUpdateActiveFields({ category: value });
   };
 
+  useEffect(() => {
+    if (!categoryFeedback) return;
+    const id = window.setTimeout(() => setCategoryFeedback(null), 3500);
+    return () => window.clearTimeout(id);
+  }, [categoryFeedback]);
+
+  const handleSubmitNewCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newCategoryName.trim();
+    if (!trimmed || addingCategoryBusy) return;
+    setAddingCategoryBusy(true);
+    setCategoryFeedback(null);
+    try {
+      const res = await onAddCategory(trimmed);
+      if (res.ok && res.category) {
+        handleCategoryChange(res.category);
+        setNewCategoryName('');
+        setIsAddingCategory(false);
+        if (res.syncedToSheet) {
+          setCategoryFeedback({ kind: 'ok', text: `Added "${res.category}" to sheet` });
+        } else {
+          setCategoryFeedback({
+            kind: 'warn',
+            text: res.error || `Added "${res.category}" locally (sheet not synced)`,
+          });
+        }
+      } else if (res.error) {
+        setCategoryFeedback({ kind: 'warn', text: res.error });
+      }
+    } finally {
+      setAddingCategoryBusy(false);
+    }
+  };
+
   const handleTaskChange = (value: string) => {
     if (active.mode === 'idle') {
       setIdleTask(value);
@@ -448,9 +496,23 @@ export const TrackPage: React.FC<TrackPageProps> = ({
         </button>
 
         <div className="tt-field-group">
-          <label className="tt-label" htmlFor="tt-category-select">
-            Category
-          </label>
+          <div className="tt-field-label-row">
+            <label className="tt-label" htmlFor="tt-category-select">
+              Category
+            </label>
+            <button
+              type="button"
+              className={`tt-link-btn tt-add-cat-trigger ${isAddingCategory ? 'is-open' : ''}`}
+              onClick={() => {
+                setIsAddingCategory((prev) => !prev);
+                setNewCategoryName('');
+              }}
+              aria-expanded={isAddingCategory}
+            >
+              <Plus size={12} />
+              <span>New</span>
+            </button>
+          </div>
           <select
             id="tt-category-select"
             className="tt-select"
@@ -464,6 +526,51 @@ export const TrackPage: React.FC<TrackPageProps> = ({
               </option>
             ))}
           </select>
+
+          {isAddingCategory && (
+            <form className="tt-add-cat-form" onSubmit={(e) => void handleSubmitNewCategory(e)}>
+              <input
+                id="tt-new-category-input"
+                type="text"
+                className="tt-input tt-add-cat-input"
+                placeholder="New category name…"
+                value={newCategoryName}
+                autoFocus
+                disabled={addingCategoryBusy}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                aria-label="New category name"
+              />
+              <button
+                type="submit"
+                className="tt-btn-sm tt-btn-save"
+                disabled={!newCategoryName.trim() || addingCategoryBusy}
+              >
+                {addingCategoryBusy ? 'Adding…' : 'Add'}
+              </button>
+              <button
+                type="button"
+                className="tt-btn-sm tt-btn-ghost"
+                disabled={addingCategoryBusy}
+                onClick={() => {
+                  setIsAddingCategory(false);
+                  setNewCategoryName('');
+                }}
+              >
+                Cancel
+              </button>
+            </form>
+          )}
+
+          {categoryFeedback && (
+            <div
+              className={`tt-cat-feedback ${
+                categoryFeedback.kind === 'ok' ? 'is-ok' : 'is-warn'
+              }`}
+              role="status"
+            >
+              {categoryFeedback.text}
+            </div>
+          )}
         </div>
 
         <div ref={formAnchorRef} className="tt-field-group">

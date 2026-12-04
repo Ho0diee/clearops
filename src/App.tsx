@@ -127,6 +127,7 @@ export const App: React.FC = () => {
     setDayGoalGroupColor,
     renameCategory,
     renameSubcategory,
+    addCategory,
   } = useTrackerStore();
 
   const todayCount = useMemo(() => {
@@ -155,6 +156,7 @@ export const App: React.FC = () => {
             onUpdateActiveFields={updateActiveFields}
             onResetToIdle={resetNegativeToIdle}
             onAdjustActiveBoundary={adjustActiveBoundary}
+            onAddCategory={addCategory}
           />
         ) : page === 'timeline' ? (
           <TimelinePage

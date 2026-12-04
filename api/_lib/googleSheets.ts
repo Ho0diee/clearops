@@ -217,35 +217,44 @@ function escapeA1SheetTitle(title: string): string {
   return `'${title.replace(/'/g, "''")}'`;
 }
 
+async function resolveCategoryRange(params: {
+  spreadsheetId: string;
+  accessToken: string;
+  gid?: string | null;
+}): Promise<string> {
+  const { spreadsheetId, accessToken, gid } = params;
+  if (!gid || gid === '0') {
+    return 'A:A';
+  }
+  const metaResp = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+      spreadsheetId
+    )}?fields=sheets.properties(sheetId,title)`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (metaResp.ok) {
+    const meta = (await metaResp.json()) as {
+      sheets?: Array<{ properties?: { sheetId?: number; title?: string } }>;
+    };
+    const matched = (meta.sheets || []).find(
+      (s) => String(s.properties?.sheetId ?? '') === String(gid)
+    );
+    if (matched?.properties?.title) {
+      return `${escapeA1SheetTitle(matched.properties.title)}!A:A`;
+    }
+  }
+  return 'A:A';
+}
+
 export async function fetchCategoriesViaSheetsApi(params: {
   spreadsheetId: string;
   accessToken: string;
   gid?: string | null;
 }): Promise<string[]> {
   const { spreadsheetId, accessToken, gid } = params;
-  let range = 'A:A';
-
-  if (gid && gid !== '0') {
-    const metaResp = await fetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
-        spreadsheetId
-      )}?fields=sheets.properties(sheetId,title)`,
-      {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      }
-    );
-    if (metaResp.ok) {
-      const meta = (await metaResp.json()) as {
-        sheets?: Array<{ properties?: { sheetId?: number; title?: string } }>;
-      };
-      const matched = (meta.sheets || []).find(
-        (s) => String(s.properties?.sheetId ?? '') === String(gid)
-      );
-      if (matched?.properties?.title) {
-        range = `${escapeA1SheetTitle(matched.properties.title)}!A:A`;
-      }
-    }
-  }
+  const range = await resolveCategoryRange({ spreadsheetId, accessToken, gid });
 
   const valuesResp = await fetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
@@ -267,6 +276,54 @@ export async function fetchCategoriesViaSheetsApi(params: {
   );
 
   return cleanCategoryValues(rawColumnA);
+}
+
+export async function appendCategoryViaSheetsApi(params: {
+  spreadsheetId: string;
+  accessToken: string;
+  category: string;
+  gid?: string | null;
+}): Promise<{ categories: string[]; alreadyExists: boolean }> {
+  const { spreadsheetId, accessToken, gid } = params;
+  const trimmed = params.category.trim();
+  if (!trimmed) {
+    throw new Error('Category name cannot be empty.');
+  }
+
+  const range = await resolveCategoryRange({ spreadsheetId, accessToken, gid });
+  const existing = await fetchCategoriesViaSheetsApi({ spreadsheetId, accessToken, gid });
+  const existingMatch = existing.find((c) => c.toLowerCase() === trimmed.toLowerCase());
+  if (existingMatch) {
+    return { categories: existing, alreadyExists: true };
+  }
+
+  const appendResp = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+      spreadsheetId
+    )}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        range,
+        majorDimension: 'ROWS',
+        values: [[trimmed]],
+      }),
+    }
+  );
+
+  if (!appendResp.ok) {
+    const text = await appendResp.text();
+    throw new Error(`Google Sheets append failed (${appendResp.status}): ${text.slice(0, 220)}`);
+  }
+
+  return {
+    categories: [...existing, trimmed],
+    alreadyExists: false,
+  };
 }
 
 export interface SheetGoalRow {

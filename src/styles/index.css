@@ -461,6 +461,57 @@ html.is-kb-open .tt-main {
   gap: 6px;
 }
 
+.tt-field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tt-add-cat-trigger {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+.tt-add-cat-trigger:hover,
+.tt-add-cat-trigger.is-open {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--ink);
+}
+
+.tt-add-cat-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.tt-add-cat-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  font-size: 16px;
+}
+
+.tt-cat-feedback {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 9px;
+  border-radius: 8px;
+}
+
+.tt-cat-feedback.is-ok {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.tt-cat-feedback.is-warn {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
 .tt-link-btn {
   display: inline-flex;
   align-items: center;

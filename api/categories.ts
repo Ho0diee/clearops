@@ -1,5 +1,6 @@
 import { DEFAULT_CATEGORIES_SHEET_URL } from '../src/types/tracker.js';
 import {
+  appendCategoryViaSheetsApi,
   cleanCategoryValues,
   extractGidFromUrl,
   extractSpreadsheetId,
@@ -12,7 +13,7 @@ function corsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get('origin') || '*';
   return {
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Cache-Control': 'no-store',
   };
@@ -208,6 +209,71 @@ export async function GET(request: Request): Promise<Response> {
       {
         ok: false,
         error: err instanceof Error ? err.message : 'Failed to load categories from Google Sheet',
+      },
+      { status: 500, headers }
+    );
+  }
+}
+
+export async function POST(request: Request): Promise<Response> {
+  const headers = corsHeaders(request);
+  try {
+    const body = (await request.json().catch(() => ({}))) as {
+      category?: string;
+      sheetUrl?: string;
+    };
+    const category = typeof body.category === 'string' ? body.category.trim() : '';
+    if (!category) {
+      return Response.json(
+        { ok: false, error: 'Category name cannot be empty.' },
+        { status: 400, headers }
+      );
+    }
+    if (category.length > 100) {
+      return Response.json(
+        { ok: false, error: 'Category name is too long.' },
+        { status: 400, headers }
+      );
+    }
+
+    const sheetUrl = (body.sheetUrl || DEFAULT_CATEGORIES_SHEET_URL).trim();
+    const spreadsheetId = extractSpreadsheetId(sheetUrl);
+    if (!spreadsheetId) {
+      return Response.json(
+        { ok: false, error: 'Invalid Google Sheet URL for categories.' },
+        { status: 400, headers }
+      );
+    }
+
+    const auth = await loadGoogleAuthState();
+    if (!auth.refreshToken) {
+      return Response.json(
+        {
+          ok: false,
+          needsAuth: true,
+          error: 'Google Sheets is not connected yet.',
+        },
+        { status: 401, headers }
+      );
+    }
+
+    const accessToken = await getGoogleAccessToken(auth);
+    const { categories, alreadyExists } = await appendCategoryViaSheetsApi({
+      spreadsheetId,
+      accessToken,
+      category,
+      gid: extractGidFromUrl(sheetUrl),
+    });
+
+    return Response.json(
+      { ok: true, category, categories, alreadyExists },
+      { status: 200, headers }
+    );
+  } catch (err) {
+    return Response.json(
+      {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to add category to Google Sheet',
       },
       { status: 500, headers }
     );

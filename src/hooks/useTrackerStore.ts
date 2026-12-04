@@ -1980,6 +1980,94 @@ export function useTrackerStore() {
     [updateState]
   );
 
+  const addCategory = useCallback(
+    async (
+      rawName: string
+    ): Promise<{
+      ok: boolean;
+      category?: string;
+      syncedToSheet?: boolean;
+      error?: string;
+    }> => {
+      const trimmed = rawName.trim();
+      if (!trimmed) {
+        return { ok: false, error: 'Enter a category name.' };
+      }
+
+      const prev = stateRef.current;
+      const existingMatch = prev.categories.find(
+        (c) => c.trim().toLowerCase() === trimmed.toLowerCase()
+      );
+      if (existingMatch) {
+        return { ok: true, category: existingMatch, syncedToSheet: true };
+      }
+
+      const nowMs = Date.now();
+      const optimisticState: TrackerState = {
+        ...prev,
+        categories: [...prev.categories, trimmed],
+        updatedAtMs: Math.max(nowMs, (prev.updatedAtMs || 0) + 1),
+      };
+      stateRef.current = optimisticState;
+      saveLocalState(optimisticState);
+      setState(optimisticState);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+      void pushToCloud(optimisticState);
+
+      try {
+        const resp = await fetch('/api/categories', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            category: trimmed,
+            sheetUrl: (prev.sheetUrl || DEFAULT_CATEGORIES_SHEET_URL).trim(),
+          }),
+        });
+        const data = (await resp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          categories?: string[];
+          error?: string;
+        };
+        if (!resp.ok || !data.ok) {
+          return {
+            ok: true,
+            category: trimmed,
+            syncedToSheet: false,
+            error: data.error || 'Saved locally, but could not update Google Sheet.',
+          };
+        }
+
+        if (Array.isArray(data.categories) && data.categories.length > 0) {
+          const fresh = stateRef.current;
+          const syncedNow = Date.now();
+          const reconciled: TrackerState = {
+            ...fresh,
+            categories: data.categories,
+            lastCategoriesSyncMs: syncedNow,
+            updatedAtMs: Math.max(syncedNow, (fresh.updatedAtMs || 0) + 1),
+          };
+          stateRef.current = reconciled;
+          saveLocalState(reconciled);
+          setState(reconciled);
+          void pushToCloud(reconciled);
+        }
+
+        return { ok: true, category: trimmed, syncedToSheet: true };
+      } catch {
+        return {
+          ok: true,
+          category: trimmed,
+          syncedToSheet: false,
+          error: 'Saved locally, but could not reach Google Sheets.',
+        };
+      }
+    },
+    [pushToCloud]
+  );
+
   const updateSheetUrls = useCallback(
     (urls: { sheetUrl?: string; dataSheetUrl?: string }) => {
       const nowMs = Date.now();
@@ -2034,6 +2122,7 @@ export function useTrackerStore() {
     setDayGoalGroupColor,
     renameCategory,
     renameSubcategory,
+    addCategory,
     updateMorningReminders,
     refreshCategories,
     syncDateToDataSheet,
