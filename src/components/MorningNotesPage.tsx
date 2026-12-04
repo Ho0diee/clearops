@@ -110,6 +110,12 @@ function getCalendarDayDiff(fromIso: string, toIso: string): number {
   return Math.round((toUtc - fromUtc) / 86_400_000);
 }
 
+function getMondayOfWeekIso(dateIso: string): string {
+  const dow = getDayOfWeek(dateIso);
+  const daysSinceMonday = dow === 0 ? 6 : dow - 1;
+  return addDaysIso(dateIso, -daysSinceMonday);
+}
+
 interface IndexedGoal {
   goal: DayGoalItem;
   flatIdx: number;
@@ -313,7 +319,6 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const goalListRef = useRef<HTMLDivElement | null>(null);
-  const activeWeekPillRef = useRef<HTMLButtonElement | null>(null);
   const activeDragRef = useRef<ActiveDragState | null>(null);
   const sectionsRef = useRef<GoalSection[]>([]);
 
@@ -343,16 +348,8 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   }, [initialDate, initialDay, todayIso]);
 
   const weekDates = useMemo(() => {
-    const startIso = selectedDate < todayIso ? selectedDate : todayIso;
-    return getDateRangeInclusive(startIso, nextSundayIso);
-  }, [selectedDate, todayIso, nextSundayIso]);
-
-  useEffect(() => {
-    activeWeekPillRef.current?.scrollIntoView({
-      behavior: 'smooth',
-      inline: 'center',
-      block: 'nearest',
-    });
+    const mondayIso = getMondayOfWeekIso(selectedDate);
+    return getDateRangeInclusive(mondayIso, addDaysIso(mondayIso, 6));
   }, [selectedDate]);
 
   const goalsForDay = dayGoals[selectedDate] || [];
@@ -1384,7 +1381,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
         </button>
       </div>
 
-      <div className="tt-goals-week-strip" role="tablist" aria-label="Days through next Sunday">
+      <div className="tt-goals-week-strip" role="tablist" aria-label="Monday through Sunday">
         {weekDates.map((d) => {
           const { weekday, dayNum } = formatChipDay(d);
           const active = d === selectedDate;
@@ -1393,7 +1390,6 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
           return (
             <button
               key={d}
-              ref={active ? activeWeekPillRef : null}
               type="button"
               role="tab"
               aria-selected={active}

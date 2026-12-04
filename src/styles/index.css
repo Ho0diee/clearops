@@ -1221,21 +1221,15 @@ html.is-dark-screen .tt-tab-count {
 }
 
 .tt-goals-week-strip {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
   padding: 2px 1px;
-  scrollbar-width: none;
-}
-
-.tt-goals-week-strip::-webkit-scrollbar {
-  display: none;
 }
 
 .tt-goals-week-pill {
-  flex: 1 0 46px;
-  min-width: 46px;
-  padding: 7px 4px;
+  min-width: 0;
+  padding: 7px 2px;
   border-radius: 11px;
   border: 1px solid #27272a;
   background: #18181b;
