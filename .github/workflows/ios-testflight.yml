@@ -81,12 +81,6 @@ jobs:
           print("Generated opaque 1024x1024 AppIcon.png")
           SWIFT
 
-      - name: Install XcodeGen and generate Xcode project
-        run: |
-          brew install xcodegen
-          cd ios
-          xcodegen generate
-
       - name: Import Apple Distribution certificate and App Store Connect API Key
         env:
           APPLE_DIST_CERT_P12_BASE64: ${{ secrets.APPLE_DIST_CERT_P12_BASE64 }}
@@ -108,7 +102,120 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security list-keychain -d user -s "$KEYCHAIN_PATH"
 
+          # Extract certificate SHA-1 serial/fingerprint so we match the exact Distribution cert in App Store Connect
+          openssl pkcs12 -in "$CERT_PATH" -nokeys -passin "pass:$APPLE_DIST_CERT_PASSWORD" -legacy 2>/dev/null | openssl x509 -noout -serial | sed 's/serial=//' > "$RUNNER_TEMP/cert_serial.txt" || \
+          openssl pkcs12 -in "$CERT_PATH" -nokeys -passin "pass:$APPLE_DIST_CERT_PASSWORD" | openssl x509 -noout -serial | sed 's/serial=//' > "$RUNNER_TEMP/cert_serial.txt"
+          echo "Imported Distribution cert serial: $(cat "$RUNNER_TEMP/cert_serial.txt")"
+
           rm -f "$CERT_PATH"
+
+      - name: Fetch or create App Store Distribution provisioning profiles
+        run: |
+          node - <<'NODE'
+          const crypto = require('node:crypto');
+          const fs = require('node:fs');
+          const os = require('node:os');
+          const path = require('node:path');
+
+          const keyId = process.env.ASC_KEY_ID;
+          const issuerId = process.env.ASC_ISSUER_ID;
+          const bundleId = process.env.APPLE_BUNDLE_ID;
+          const extBundleId = `${bundleId}.LiveActivity`;
+          const tempDir = process.env.RUNNER_TEMP;
+          const p8 = fs.readFileSync(path.join(tempDir, 'AuthKey.p8'), 'utf8');
+          const certSerial = fs.readFileSync(path.join(tempDir, 'cert_serial.txt'), 'utf8').trim().replace(/^0+/, '').toUpperCase();
+
+          function makeJwt() {
+            const now = Math.floor(Date.now() / 1000);
+            const b64u = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+            const header = b64u({ alg: 'ES256', kid: keyId, typ: 'JWT' });
+            const payload = b64u({ iss: issuerId, iat: now - 30, exp: now + 900, aud: 'appstoreconnect-v1' });
+            const signingInput = `${header}.${payload}`;
+            const sig = crypto.sign('sha256', Buffer.from(signingInput), {
+              key: p8,
+              dsaEncoding: 'ieee-p1363',
+            }).toString('base64url');
+            return `${signingInput}.${sig}`;
+          }
+
+          async function asc(method, endpoint, body) {
+            const resp = await fetch(`https://api.appstoreconnect.apple.com${endpoint}`, {
+              method,
+              headers: {
+                Authorization: `Bearer ${makeJwt()}`,
+                'Content-Type': 'application/json',
+              },
+              body: body ? JSON.stringify(body) : undefined,
+            });
+            const text = await resp.text();
+            if (!resp.ok) {
+              throw new Error(`ASC ${method} ${endpoint} failed (${resp.status}): ${text}`);
+            }
+            return text ? JSON.parse(text) : {};
+          }
+
+          async function main() {
+            const certsRes = await asc('GET', '/v1/certificates?filter[certificateType]=DISTRIBUTION,IOS_DISTRIBUTION&limit=50');
+            const certs = certsRes.data || [];
+            let cert = certs.find((c) => (c.attributes?.serialNumber || '').replace(/^0+/, '').toUpperCase() === certSerial);
+            if (!cert) cert = certs[0];
+            if (!cert) throw new Error('No Apple Distribution certificate found in App Store Connect');
+            console.log('Matched ASC certificate:', cert.id, cert.attributes?.name, cert.attributes?.serialNumber);
+
+            const bidsRes = await asc('GET', '/v1/bundleIds?limit=200');
+            const bids = bidsRes.data || [];
+            const appBid = bids.find((b) => b.attributes?.identifier === bundleId);
+            const extBid = bids.find((b) => b.attributes?.identifier === extBundleId);
+            if (!appBid) throw new Error(`Bundle ID ${bundleId} not found in App Store Connect`);
+            if (!extBid) throw new Error(`Bundle ID ${extBundleId} not found in App Store Connect`);
+
+            const profilesDir = path.join(os.homedir(), 'Library', 'MobileDevice', 'Provisioning Profiles');
+            fs.mkdirSync(profilesDir, { recursive: true });
+
+            async function ensureProfile(name, bidObj) {
+              const existingRes = await asc('GET', `/v1/profiles?filter[name]=${encodeURIComponent(name)}&limit=10`);
+              for (const p of existingRes.data || []) {
+                await asc('DELETE', `/v1/profiles/${p.id}`);
+              }
+              const created = await asc('POST', '/v1/profiles', {
+                data: {
+                  type: 'profiles',
+                  attributes: {
+                    name,
+                    profileType: 'IOS_APP_STORE',
+                  },
+                  relationships: {
+                    bundleId: { data: { type: 'bundleIds', id: bidObj.id } },
+                    certificates: { data: [{ type: 'certificates', id: cert.id }] },
+                  },
+                },
+              });
+              const prof = created.data;
+              const uuid = prof.attributes.uuid;
+              const content = Buffer.from(prof.attributes.profileContent, 'base64');
+              const outPath = path.join(profilesDir, `${uuid}.mobileprovision`);
+              fs.writeFileSync(outPath, content);
+              console.log(`Installed profile "${name}" (${uuid}) -> ${outPath}`);
+              return name;
+            }
+
+            const appProfileName = await ensureProfile('Intuition AppStore CI', appBid);
+            const extProfileName = await ensureProfile('Intuition LiveActivity AppStore CI', extBid);
+
+            fs.appendFileSync(process.env.GITHUB_ENV, `APP_PROFILE_NAME=${appProfileName}\nEXT_PROFILE_NAME=${extProfileName}\n`);
+          }
+
+          main().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          NODE
+
+      - name: Install XcodeGen and generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios
+          xcodegen generate
 
       - name: Write ExportOptions.plist
         run: |
@@ -122,9 +229,18 @@ jobs:
             <key>destination</key>
             <string>upload</string>
             <key>signingStyle</key>
-            <string>automatic</string>
+            <string>manual</string>
+            <key>signingCertificate</key>
+            <string>Apple Distribution</string>
             <key>teamID</key>
             <string>${APPLE_TEAM_ID}</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${APPLE_BUNDLE_ID}</key>
+              <string>${APP_PROFILE_NAME}</string>
+              <key>${APPLE_BUNDLE_ID}.LiveActivity</key>
+              <string>${EXT_PROFILE_NAME}</string>
+            </dict>
           </dict>
           </plist>
           EOF
@@ -136,11 +252,7 @@ jobs:
             -scheme Intuition \
             -configuration Release \
             -destination "generic/platform=iOS" \
-            -archivePath "$RUNNER_TEMP/Intuition.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -archivePath "$RUNNER_TEMP/Intuition.xcarchive"
 
       - name: Export and upload to TestFlight
         run: |
@@ -148,7 +260,6 @@ jobs:
             -archivePath "$RUNNER_TEMP/Intuition.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
             -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
@@ -156,5 +267,5 @@ jobs:
       - name: Clean up signing artifacts
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/dist_cert.p12"
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/dist_cert.p12" "$RUNNER_TEMP/cert_serial.txt"
           security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" || true

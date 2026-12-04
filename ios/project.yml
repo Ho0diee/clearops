@@ -11,7 +11,8 @@ settings:
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "${BUILD_NUMBER}"
     DEVELOPMENT_TEAM: "${APPLE_TEAM_ID}"
-    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "Apple Distribution"
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: NO
 
@@ -31,6 +32,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: "${APPLE_BUNDLE_ID}"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Intuition/Info.plist
+        PROVISIONING_PROFILE_SPECIFIER: "${APP_PROFILE_NAME}"
     dependencies:
       - target: IntuitionLiveActivity
         embed: true
@@ -49,5 +51,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "${APPLE_BUNDLE_ID}.LiveActivity"
         INFOPLIST_FILE: IntuitionLiveActivity/Info.plist
+        PROVISIONING_PROFILE_SPECIFIER: "${EXT_PROFILE_NAME}"
         SKIP_INSTALL: YES
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
