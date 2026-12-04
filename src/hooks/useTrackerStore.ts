@@ -8,9 +8,6 @@ import {
   type DayGoalItem,
   type GoalRecurrence,
   type MorningReminderSettings,
-  type RoutineSchedule,
-  type RoutineStep,
-  type RoutineTemplate,
   type SheetsAuthStatus,
   type TimeEntry,
   type TrackerState,
@@ -19,14 +16,9 @@ import {
   applyGoalRecurrenceToMap,
   backfillMissingSeriesGroups,
   makeGoalId,
+  materializeForeverSeriesIntoGoals,
+  pruneDismissedSeriesDates,
 } from '../utils/goalRecurrence.js';
-import {
-  makeRoutineDismissKey,
-  makeRoutineId,
-  makeRoutineStepId,
-  materializeRoutinesIntoGoals,
-  pruneDismissedRoutineSteps,
-} from '../utils/routines.js';
 import {
   computeLocalFireAtMs,
   formatDurationBrief,
@@ -40,7 +32,7 @@ const WEEKDAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as
 
 function formatGoalRepeatForSheet(rec: GoalRecurrence | undefined): string {
   if (!rec || rec.kind === 'none') return '';
-  if (rec.kind === 'daily-until-sunday') return 'Every day -> Sun';
+  if (rec.kind === 'daily-until-sunday') return rec.forever ? 'Every day' : 'Every day -> Sun';
   return [...rec.days]
     .sort((a, b) => a - b)
     .map((d) => WEEKDAY_NAMES_SHORT[d] ?? '')
@@ -61,8 +53,7 @@ function createDefaultState(): TrackerState {
     morningNotes: {},
     dayGoals: {},
     goalGroupColors: {},
-    routines: [],
-    dismissedRoutineSteps: {},
+    dismissedSeriesDates: {},
     morningReminders: { ...DEFAULT_MORNING_REMINDERS },
     updatedAtMs: 0,
   };
@@ -150,14 +141,6 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
                 ? item.notifyToken
                 : undefined,
             archivedFromMissed: item.archivedFromMissed ? true : undefined,
-            routineId:
-              typeof item.routineId === 'string' && item.routineId
-                ? item.routineId
-                : undefined,
-            routineStepId:
-              typeof item.routineStepId === 'string' && item.routineStepId
-                ? item.routineStepId
-                : undefined,
             createdAtMs: typeof item.createdAtMs === 'number' ? item.createdAtMs : 0,
           }))
           .filter((item) => item.text.length > 0);
@@ -178,62 +161,13 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     }
   }
 
-  const routines: RoutineTemplate[] = Array.isArray(raw.routines)
-    ? raw.routines
-        .filter((r): r is RoutineTemplate => Boolean(r && typeof r === 'object' && typeof r.name === 'string'))
-        .map((r) => {
-          const cleanName = r.name.trim();
-          const rawSched = r.schedule as Partial<RoutineSchedule> | undefined;
-          const schedule: RoutineSchedule =
-            rawSched?.kind === 'custom-days' && Array.isArray(rawSched.days)
-              ? {
-                  kind: 'custom-days',
-                  days: Array.from(
-                    new Set(
-                      rawSched.days
-                        .map(Number)
-                        .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
-                    )
-                  ).sort((a, b) => a - b),
-                }
-              : { kind: 'daily' };
-          const steps: RoutineStep[] = Array.isArray(r.steps)
-            ? r.steps
-                .filter((s): s is RoutineStep => Boolean(s && typeof s === 'object' && typeof s.text === 'string'))
-                .map((s) => ({
-                  id: typeof s.id === 'string' && s.id ? s.id : makeRoutineStepId(),
-                  text: s.text.trim(),
-                  notifyAt:
-                    typeof s.notifyAt === 'string' && /^\d{2}:\d{2}$/.test(s.notifyAt)
-                      ? s.notifyAt
-                      : undefined,
-                }))
-                .filter((s) => s.text.length > 0)
-            : [];
-          return {
-            id: typeof r.id === 'string' && r.id ? r.id : makeRoutineId(),
-            name: cleanName,
-            schedule,
-            steps,
-            enabled: typeof r.enabled === 'boolean' ? r.enabled : true,
-            startDateIso:
-              typeof r.startDateIso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.startDateIso)
-                ? r.startDateIso
-                : getLocalDateIso(),
-            createdAtMs: typeof r.createdAtMs === 'number' ? r.createdAtMs : 0,
-            updatedAtMs: typeof r.updatedAtMs === 'number' ? r.updatedAtMs : 0,
-          };
-        })
-        .filter((r) => r.name.length > 0 && r.steps.length > 0)
-    : [];
-
-  const dismissedRoutineSteps: Record<string, string[]> = {};
-  if (raw.dismissedRoutineSteps && typeof raw.dismissedRoutineSteps === 'object') {
-    for (const [d, list] of Object.entries(raw.dismissedRoutineSteps)) {
+  const dismissedSeriesDates: Record<string, string[]> = {};
+  if (raw.dismissedSeriesDates && typeof raw.dismissedSeriesDates === 'object') {
+    for (const [d, list] of Object.entries(raw.dismissedSeriesDates)) {
       if (/^\d{4}-\d{2}-\d{2}$/.test(d) && Array.isArray(list)) {
         const cleaned = list.filter((k): k is string => typeof k === 'string' && k.length > 0);
         if (cleaned.length > 0) {
-          dismissedRoutineSteps[d] = cleaned;
+          dismissedSeriesDates[d] = cleaned;
         }
       }
     }
@@ -272,8 +206,7 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     morningNotes,
     dayGoals: backfillMissingSeriesGroups(dayGoals),
     goalGroupColors,
-    routines,
-    dismissedRoutineSteps,
+    dismissedSeriesDates,
     morningReminders,
     updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : 0,
   };
@@ -922,50 +855,47 @@ export function useTrackerStore() {
         silentAuthError: true,
       });
 
-      // 3b. Auto-materialize active ongoing routines through next Sunday
+      // 3b. Auto-extend any forever-repeating goal series through next Sunday
       if (!cancelled) {
         const cur = stateRef.current;
-        if (cur.routines.length > 0) {
-          const nowMs = Date.now();
-          const todayIso = getLocalDateIso(nowMs);
-          const toIso = getNextSundayIso(todayIso);
-          const prunedDismissed = pruneDismissedRoutineSteps(cur.dismissedRoutineSteps, todayIso);
-          const mat = materializeRoutinesIntoGoals({
-            dayGoals: cur.dayGoals,
-            routines: cur.routines,
-            dismissedRoutineSteps: prunedDismissed,
-            fromDateIso: todayIso,
-            toDateIso: toIso,
-            nowMs,
-          });
-          if (mat.changed) {
-            const nextState: TrackerState = {
-              ...cur,
-              dayGoals: mat.dayGoals,
-              dismissedRoutineSteps: prunedDismissed,
-              updatedAtMs: Math.max(nowMs, (cur.updatedAtMs || 0) + 1),
-            };
-            stateRef.current = nextState;
-            saveLocalState(nextState);
-            setState(nextState);
-            const pushP = pushToCloud(nextState);
-            const toSchedule: ScheduleGoalItemPayload[] = [];
-            for (const d of mat.affectedDates) {
-              for (const g of mat.dayGoals[d] || []) {
-                if (g.routineId && g.notifyAt && g.notifyToken && !g.done) {
-                  toSchedule.push({
-                    dateIso: d,
-                    goalId: g.id,
-                    notifyAt: g.notifyAt,
-                    notifyToken: g.notifyToken,
-                    fireAtMs: computeLocalFireAtMs(d, g.notifyAt),
-                  });
-                }
+        const nowMs = Date.now();
+        const todayIso = getLocalDateIso(nowMs);
+        const toIso = getNextSundayIso(todayIso);
+        const prunedDismissed = pruneDismissedSeriesDates(cur.dismissedSeriesDates, todayIso);
+        const mat = materializeForeverSeriesIntoGoals({
+          dayGoals: cur.dayGoals,
+          dismissedSeriesDates: prunedDismissed,
+          fromDateIso: todayIso,
+          toDateIso: toIso,
+          nowMs,
+        });
+        if (mat.changed) {
+          const nextState: TrackerState = {
+            ...cur,
+            dayGoals: mat.dayGoals,
+            dismissedSeriesDates: prunedDismissed,
+            updatedAtMs: Math.max(nowMs, (cur.updatedAtMs || 0) + 1),
+          };
+          stateRef.current = nextState;
+          saveLocalState(nextState);
+          setState(nextState);
+          const pushP = pushToCloud(nextState);
+          const toSchedule: ScheduleGoalItemPayload[] = [];
+          for (const d of mat.affectedDates) {
+            for (const g of mat.dayGoals[d] || []) {
+              if (g.seriesId && g.notifyAt && g.notifyToken && !g.done) {
+                toSchedule.push({
+                  dateIso: d,
+                  goalId: g.id,
+                  notifyAt: g.notifyAt,
+                  notifyToken: g.notifyToken,
+                  fireAtMs: computeLocalFireAtMs(d, g.notifyAt),
+                });
               }
             }
-            if (toSchedule.length > 0) {
-              void pushP.then(() => scheduleGoalNotificationsOnServer(toSchedule));
-            }
+          }
+          if (toSchedule.length > 0) {
+            void pushP.then(() => scheduleGoalNotificationsOnServer(toSchedule));
           }
         }
       }
@@ -1358,24 +1288,20 @@ export function useTrackerStore() {
           } else {
             delete nextMap[dateIso];
           }
-          let nextDismissed = prev.dismissedRoutineSteps;
-          if (removedGoal?.routineId && removedGoal.routineStepId) {
-            const key = makeRoutineDismissKey(
-              removedGoal.routineId,
-              removedGoal.routineStepId
-            );
-            const prevKeys = prev.dismissedRoutineSteps[dateIso] || [];
-            if (!prevKeys.includes(key)) {
+          let nextDismissed = prev.dismissedSeriesDates || {};
+          if (removedGoal?.seriesId && removedGoal.recurrence?.kind !== 'none' && removedGoal.recurrence?.forever) {
+            const prevIds = nextDismissed[dateIso] || [];
+            if (!prevIds.includes(removedGoal.seriesId)) {
               nextDismissed = {
-                ...prev.dismissedRoutineSteps,
-                [dateIso]: [...prevKeys, key],
+                ...nextDismissed,
+                [dateIso]: [...prevIds, removedGoal.seriesId],
               };
             }
           }
           return {
             ...prev,
             dayGoals: nextMap,
-            dismissedRoutineSteps: nextDismissed,
+            dismissedSeriesDates: nextDismissed,
             updatedAtMs: nowMs,
           };
         },
@@ -1386,43 +1312,29 @@ export function useTrackerStore() {
     [scheduleSheetSync, updateState]
   );
 
-  const reconcileRoutinesAndPersist = useCallback(
-    (
-      nextRoutines: RoutineTemplate[],
-      opts?: {
-        baseDayGoals?: Record<string, DayGoalItem[]>;
-        baseDismissed?: Record<string, string[]>;
-        fromDateIso?: string;
-        toDateIso?: string;
-      }
-    ) => {
-      const nowMs = Date.now();
-      const todayIso = getLocalDateIso(nowMs);
-      const fromDateIso = opts?.fromDateIso ?? todayIso;
-      const toDateIso = opts?.toDateIso ?? getNextSundayIso(todayIso);
+  const ensureForeverGoalsForDate = useCallback(
+    (dateIso: string) => {
       const prev = stateRef.current;
-      const prunedDismissed = pruneDismissedRoutineSteps(
-        opts?.baseDismissed ?? prev.dismissedRoutineSteps,
-        todayIso
-      );
-
-      const mat = materializeRoutinesIntoGoals({
-        dayGoals: opts?.baseDayGoals ?? prev.dayGoals,
-        routines: nextRoutines,
-        dismissedRoutineSteps: prunedDismissed,
-        fromDateIso,
-        toDateIso,
+      const todayIso = getLocalDateIso();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso) || dateIso < todayIso) return;
+      const toIso = getNextSundayIso(dateIso > todayIso ? dateIso : todayIso);
+      const nowMs = Date.now();
+      const prunedDismissed = pruneDismissedSeriesDates(prev.dismissedSeriesDates, todayIso);
+      const mat = materializeForeverSeriesIntoGoals({
+        dayGoals: prev.dayGoals,
+        dismissedSeriesDates: prunedDismissed,
+        fromDateIso: todayIso,
+        toDateIso: toIso,
         nowMs,
       });
+      if (!mat.changed) return;
 
       const nextState: TrackerState = {
         ...prev,
-        routines: nextRoutines,
         dayGoals: mat.dayGoals,
-        dismissedRoutineSteps: prunedDismissed,
+        dismissedSeriesDates: prunedDismissed,
         updatedAtMs: Math.max(nowMs, (prev.updatedAtMs || 0) + 1),
       };
-
       stateRef.current = nextState;
       saveLocalState(nextState);
       setState(nextState);
@@ -1431,12 +1343,11 @@ export function useTrackerStore() {
         pushTimerRef.current = null;
       }
       const pushPromise = pushToCloud(nextState);
-
       const toSchedule: ScheduleGoalItemPayload[] = [];
       for (const d of mat.affectedDates) {
         scheduleSheetSync(d, 0);
         for (const g of mat.dayGoals[d] || []) {
-          if (g.routineId && g.notifyAt && g.notifyToken && !g.done) {
+          if (g.seriesId && g.notifyAt && g.notifyToken && !g.done) {
             toSchedule.push({
               dateIso: d,
               goalId: g.id,
@@ -1452,146 +1363,6 @@ export function useTrackerStore() {
       }
     },
     [pushToCloud, scheduleSheetSync]
-  );
-
-  const upsertRoutine = useCallback(
-    (input: {
-      id?: string;
-      name: string;
-      schedule: RoutineSchedule;
-      steps: Array<{ id?: string; text: string; notifyAt?: string }>;
-      enabled?: boolean;
-      linkExistingDateIso?: string;
-    }) => {
-      const cleanName = input.name.trim();
-      const cleanedSteps: RoutineStep[] = input.steps
-        .map((s) => ({
-          id: s.id && s.id.trim() ? s.id.trim() : makeRoutineStepId(),
-          text: s.text.trim(),
-          notifyAt:
-            s.notifyAt && /^\d{2}:\d{2}$/.test(s.notifyAt) ? s.notifyAt : undefined,
-        }))
-        .filter((s) => s.text.length > 0);
-      if (!cleanName || cleanedSteps.length === 0) return;
-
-      const schedule: RoutineSchedule =
-        input.schedule.kind === 'custom-days'
-          ? {
-              kind: 'custom-days',
-              days: Array.from(
-                new Set(
-                  input.schedule.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
-                )
-              ).sort((a, b) => a - b),
-            }
-          : { kind: 'daily' };
-      if (schedule.kind === 'custom-days' && schedule.days.length === 0) return;
-
-      const nowMs = Date.now();
-      const todayIso = getLocalDateIso(nowMs);
-      const prev = stateRef.current;
-      const existing = input.id ? prev.routines.find((r) => r.id === input.id) : undefined;
-      const routineId = existing?.id || makeRoutineId();
-
-      const nextRoutine: RoutineTemplate = {
-        id: routineId,
-        name: cleanName,
-        schedule,
-        steps: cleanedSteps,
-        enabled: input.enabled ?? existing?.enabled ?? true,
-        startDateIso: existing?.startDateIso || todayIso,
-        createdAtMs: existing?.createdAtMs || nowMs,
-        updatedAtMs: nowMs,
-      };
-
-      const nextRoutines = existing
-        ? prev.routines.map((r) => (r.id === routineId ? nextRoutine : r))
-        : [...prev.routines, nextRoutine];
-
-      // If converting an existing folder on a date into a routine, link those goals in-place to avoid duplicates
-      let baseDayGoals = prev.dayGoals;
-      const linkDate = input.linkExistingDateIso;
-      if (linkDate && prev.dayGoals[linkDate]) {
-        const lowerName = cleanName.toLowerCase();
-        const usedStepIds = new Set<string>();
-        let linkedAny = false;
-        const mappedList = prev.dayGoals[linkDate].map((g) => {
-          if (g.routineId || (g.group || '').trim().toLowerCase() !== lowerName) {
-            return g;
-          }
-          const matchedStep = cleanedSteps.find(
-            (s) =>
-              !usedStepIds.has(s.id) &&
-              s.text.toLowerCase() === g.text.trim().toLowerCase()
-          );
-          if (!matchedStep) return g;
-          usedStepIds.add(matchedStep.id);
-          linkedAny = true;
-          return {
-            ...g,
-            routineId,
-            routineStepId: matchedStep.id,
-          };
-        });
-        if (linkedAny) {
-          baseDayGoals = {
-            ...prev.dayGoals,
-            [linkDate]: mappedList,
-          };
-        }
-      }
-
-      reconcileRoutinesAndPersist(nextRoutines, { baseDayGoals });
-    },
-    [reconcileRoutinesAndPersist]
-  );
-
-  const toggleRoutineEnabled = useCallback(
-    (routineId: string) => {
-      const prev = stateRef.current;
-      if (!prev.routines.some((r) => r.id === routineId)) return;
-      const nowMs = Date.now();
-      const nextRoutines = prev.routines.map((r) =>
-        r.id === routineId ? { ...r, enabled: !r.enabled, updatedAtMs: nowMs } : r
-      );
-      reconcileRoutinesAndPersist(nextRoutines);
-    },
-    [reconcileRoutinesAndPersist]
-  );
-
-  const deleteRoutine = useCallback(
-    (routineId: string) => {
-      const prev = stateRef.current;
-      if (!prev.routines.some((r) => r.id === routineId)) return;
-      const nextRoutines = prev.routines.filter((r) => r.id !== routineId);
-      reconcileRoutinesAndPersist(nextRoutines);
-    },
-    [reconcileRoutinesAndPersist]
-  );
-
-  const ensureRoutinesForDate = useCallback(
-    (dateIso: string) => {
-      const prev = stateRef.current;
-      if (prev.routines.length === 0) return;
-      const todayIso = getLocalDateIso();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso) || dateIso < todayIso) return;
-      const toIso = getNextSundayIso(dateIso > todayIso ? dateIso : todayIso);
-      const mat = materializeRoutinesIntoGoals({
-        dayGoals: prev.dayGoals,
-        routines: prev.routines,
-        dismissedRoutineSteps: prev.dismissedRoutineSteps,
-        fromDateIso: todayIso,
-        toDateIso: toIso,
-        nowMs: Date.now(),
-      });
-      if (mat.changed) {
-        reconcileRoutinesAndPersist(prev.routines, {
-          fromDateIso: todayIso,
-          toDateIso: toIso,
-        });
-      }
-    },
-    [reconcileRoutinesAndPersist]
   );
 
   const archiveMissedDayGoal = useCallback(
@@ -2465,10 +2236,7 @@ export function useTrackerStore() {
     toggleDayGoal,
     updateDayGoalText,
     deleteDayGoal,
-    upsertRoutine,
-    toggleRoutineEnabled,
-    deleteRoutine,
-    ensureRoutinesForDate,
+    ensureForeverGoalsForDate,
     archiveMissedDayGoal,
     carryForwardDayGoal,
     setDayGoalRecurrence,

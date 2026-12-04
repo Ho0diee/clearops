@@ -57,8 +57,8 @@ export type ActiveSession =
 
 export type GoalRecurrence =
   | { kind: 'none' }
-  | { kind: 'daily-until-sunday'; untilDate: string }
-  | { kind: 'custom-days'; days: number[]; untilDate: string };
+  | { kind: 'daily-until-sunday'; untilDate: string; forever?: boolean }
+  | { kind: 'custom-days'; days: number[]; untilDate: string; forever?: boolean };
 
 export interface DayGoalItem {
   id: string;
@@ -70,30 +70,7 @@ export interface DayGoalItem {
   notifyAt?: string;
   notifyToken?: string;
   archivedFromMissed?: boolean;
-  routineId?: string;
-  routineStepId?: string;
   createdAtMs: number;
-}
-
-export type RoutineSchedule =
-  | { kind: 'daily' }
-  | { kind: 'custom-days'; days: number[] };
-
-export interface RoutineStep {
-  id: string;
-  text: string;
-  notifyAt?: string;
-}
-
-export interface RoutineTemplate {
-  id: string;
-  name: string;
-  schedule: RoutineSchedule;
-  steps: RoutineStep[];
-  enabled: boolean;
-  startDateIso: string;
-  createdAtMs: number;
-  updatedAtMs: number;
 }
 
 export interface TrackerState {
@@ -106,8 +83,7 @@ export interface TrackerState {
   morningNotes: Record<string, string>;
   dayGoals: Record<string, DayGoalItem[]>;
   goalGroupColors: Record<string, string>;
-  routines: RoutineTemplate[];
-  dismissedRoutineSteps: Record<string, string[]>;
+  dismissedSeriesDates?: Record<string, string[]>;
   morningReminders: MorningReminderSettings;
   updatedAtMs: number;
 }

@@ -115,10 +115,7 @@ export const App: React.FC = () => {
     toggleDayGoal,
     updateDayGoalText,
     deleteDayGoal,
-    upsertRoutine,
-    toggleRoutineEnabled,
-    deleteRoutine,
-    ensureRoutinesForDate,
+    ensureForeverGoalsForDate,
     archiveMissedDayGoal,
     carryForwardDayGoal,
     setDayGoalRecurrence,
@@ -178,16 +175,12 @@ export const App: React.FC = () => {
             initialDate={morningInitialDate}
             morningNotes={state.morningNotes}
             dayGoals={state.dayGoals}
-            routines={state.routines}
             onChangeNote={setMorningNote}
             onAddDayGoals={addDayGoals}
             onToggleDayGoal={toggleDayGoal}
             onUpdateDayGoalText={updateDayGoalText}
             onDeleteDayGoal={deleteDayGoal}
-            onUpsertRoutine={upsertRoutine}
-            onToggleRoutineEnabled={toggleRoutineEnabled}
-            onDeleteRoutine={deleteRoutine}
-            onEnsureRoutinesForDate={ensureRoutinesForDate}
+            onEnsureForeverGoalsForDate={ensureForeverGoalsForDate}
             onArchiveMissedDayGoal={archiveMissedDayGoal}
             onCarryForwardDayGoal={carryForwardDayGoal}
             onSetDayGoalRecurrence={setDayGoalRecurrence}

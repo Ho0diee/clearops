@@ -221,3 +221,147 @@ export function backfillMissingSeriesGroups(
 
   return anyChanged ? next : dayGoals;
 }
+
+export function pruneDismissedSeriesDates(
+  dismissed: Record<string, string[]> | undefined,
+  todayIso: string,
+): Record<string, string[]> {
+  if (!dismissed) return {};
+  const cutoff = addDaysIso(todayIso, -7);
+  const next: Record<string, string[]> = {};
+  for (const [d, ids] of Object.entries(dismissed)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d >= cutoff && Array.isArray(ids) && ids.length > 0) {
+      next[d] = ids;
+    }
+  }
+  return next;
+}
+
+/**
+ * Automatically extends any active `forever: true` recurring goal series
+ * across `[fromDateIso .. toDateIso]` (and any existing future dates in `dayGoals`),
+ * never backfilling before the series' first occurrence and respecting per-day deletions.
+ */
+export function materializeForeverSeriesIntoGoals(params: {
+  dayGoals: Record<string, DayGoalItem[]>;
+  dismissedSeriesDates?: Record<string, string[]>;
+  fromDateIso: string;
+  toDateIso: string;
+  nowMs: number;
+}): {
+  dayGoals: Record<string, DayGoalItem[]>;
+  changed: boolean;
+  affectedDates: string[];
+} {
+  const { dayGoals, dismissedSeriesDates = {}, fromDateIso, toDateIso, nowMs } = params;
+
+  const sortedDates = Object.keys(dayGoals)
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort();
+
+  const seriesMeta = new Map<
+    string,
+    {
+      earliestDate: string;
+      latestItem: DayGoalItem;
+    }
+  >();
+
+  for (const d of sortedDates) {
+    for (const item of dayGoals[d] || []) {
+      if (!item.seriesId) continue;
+      const existing = seriesMeta.get(item.seriesId);
+      if (!existing) {
+        seriesMeta.set(item.seriesId, { earliestDate: d, latestItem: item });
+      } else {
+        existing.latestItem = item;
+      }
+    }
+  }
+
+  const activeForeverSeries: Array<{
+    seriesId: string;
+    earliestDate: string;
+    template: DayGoalItem;
+  }> = [];
+
+  for (const [seriesId, info] of seriesMeta.entries()) {
+    const rec = info.latestItem.recurrence;
+    if (rec && rec.kind !== 'none' && rec.forever) {
+      activeForeverSeries.push({
+        seriesId,
+        earliestDate: info.earliestDate,
+        template: info.latestItem,
+      });
+    }
+  }
+
+  if (activeForeverSeries.length === 0) {
+    return { dayGoals, changed: false, affectedDates: [] };
+  }
+
+  const targetDateSet = new Set<string>(
+    fromDateIso <= toDateIso ? getDateRangeInclusive(fromDateIso, toDateIso) : [],
+  );
+  for (const d of sortedDates) {
+    if (d >= fromDateIso) targetDateSet.add(d);
+  }
+
+  const targetDates = Array.from(targetDateSet).sort();
+  let anyChanged = false;
+  const affectedDates: string[] = [];
+  const nextMap: Record<string, DayGoalItem[]> = { ...dayGoals };
+
+  for (const d of targetDates) {
+    const existingList = nextMap[d] || [];
+    const presentSeries = new Set(
+      existingList.map((g) => g.seriesId).filter((s): s is string => Boolean(s)),
+    );
+    const dismissedSet = new Set(dismissedSeriesDates[d] || []);
+    const dow = getDayOfWeek(d);
+    let appended: DayGoalItem[] | null = null;
+    let addedIdx = 0;
+
+    for (const entry of activeForeverSeries) {
+      if (d < entry.earliestDate) continue;
+      if (presentSeries.has(entry.seriesId) || dismissedSet.has(entry.seriesId)) continue;
+      const rec = entry.template.recurrence;
+      if (!rec || rec.kind === 'none') continue;
+      if (rec.kind === 'custom-days' && !rec.days.includes(dow)) continue;
+
+      if (!appended) appended = [...existingList];
+      presentSeries.add(entry.seriesId);
+      const notifyAt = entry.template.notifyAt;
+      appended.push({
+        id: makeGoalId(),
+        text: entry.template.text,
+        done: false,
+        ...(entry.template.group ? { group: entry.template.group } : {}),
+        seriesId: entry.seriesId,
+        recurrence: rec,
+        ...(notifyAt
+          ? {
+              notifyAt,
+              notifyToken: `nt_${(nowMs + addedIdx).toString(36)}_${Math.random()
+                .toString(36)
+                .slice(2, 8)}`,
+            }
+          : {}),
+        createdAtMs: nowMs + addedIdx,
+      });
+      addedIdx += 1;
+    }
+
+    if (appended) {
+      anyChanged = true;
+      affectedDates.push(d);
+      nextMap[d] = appended;
+    }
+  }
+
+  return {
+    dayGoals: anyChanged ? nextMap : dayGoals,
+    changed: anyChanged,
+    affectedDates,
+  };
+}
