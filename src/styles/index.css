@@ -69,7 +69,7 @@ html.is-kb-open .tt-main {
   z-index: 30;
   display: flex;
   justify-content: center;
-  padding: 8px 12px max(6px, calc(env(safe-area-inset-bottom, 0px) - 16px));
+  padding: 8px 12px max(8px, calc(env(safe-area-inset-bottom, 0px) - 10px));
   background: rgba(250, 249, 245, 0.92);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
