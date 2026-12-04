@@ -1879,8 +1879,8 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                                   )
                                 }
                               >
-                                <Plus size={13} />
-                                <span>Add to {targetDayShortLabel}</span>
+                                <Plus size={13} strokeWidth={2.5} />
+                                <span>Add {targetDayShortLabel}</span>
                               </button>
                               <button
                                 type="button"

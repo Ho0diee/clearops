@@ -1786,31 +1786,40 @@ html.is-dark-screen .tt-tab-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  border: 1px solid #27272a;
-  background: #141416;
-  color: #a1a1aa;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  border: 1px solid #2e2e34;
+  background: #18181c;
+  color: #d4d4d8;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
+  line-height: 1.2;
   font-weight: 600;
+  letter-spacing: -0.005em;
   cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
 }
 
 .tt-goals-missed-btn:hover {
   border-color: #3f3f46;
+  background: #202026;
   color: #f4f4f5;
 }
 
 .tt-goals-missed-count {
-  padding: 1px 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: 2px 7px;
   border-radius: 999px;
   background: rgba(245, 158, 11, 0.16);
   border: 1px solid rgba(245, 158, 11, 0.35);
   color: #fbbf24;
   font-family: var(--font-mono);
   font-size: 11px;
+  line-height: 1.1;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -1851,35 +1860,38 @@ html.is-dark-screen .tt-tab-count {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 14px 14px 12px 16px;
+  padding: 15px 14px 13px 16px;
   border-bottom: 1px solid #27272a;
 }
 
 .tt-missed-modal-title-wrap {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .tt-missed-modal-title {
   margin: 0;
   font-size: 16px;
+  line-height: 1.2;
   font-weight: 700;
+  letter-spacing: -0.01em;
   color: #f4f4f5;
 }
 
 .tt-missed-modal-sub {
   font-size: 12px;
+  line-height: 1.25;
   font-weight: 500;
   color: #a1a1aa;
 }
 
 .tt-missed-modal-body {
-  padding: 12px 14px 16px;
+  padding: 14px 14px 18px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -1887,21 +1899,23 @@ html.is-dark-screen .tt-tab-count {
   padding: 28px 12px;
   text-align: center;
   font-size: 14px;
+  line-height: 1.45;
   color: #a1a1aa;
 }
 
 .tt-missed-date-group {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
 }
 
 .tt-missed-date-label {
   font-size: 11px;
+  line-height: 1.2;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #a1a1aa;
+  letter-spacing: 0.06em;
+  color: #71717a;
   padding-left: 2px;
 }
 
@@ -1915,23 +1929,24 @@ html.is-dark-screen .tt-tab-count {
   border: 1px solid #27272a;
   background: #1c1c20;
   border-radius: 12px;
-  padding: 10px 11px;
+  padding: 12px 13px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
 }
 
 .tt-missed-item-main {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 5px;
+  gap: 6px;
 }
 
 .tt-missed-item-text {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
-  line-height: 1.4;
+  line-height: 1.45;
+  letter-spacing: -0.005em;
   color: #f4f4f5;
   word-break: break-word;
 }
@@ -1940,13 +1955,14 @@ html.is-dark-screen .tt-tab-count {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .tt-missed-day-pill {
   display: inline-flex;
   align-items: center;
   font-size: 11px;
+  line-height: 1.2;
   font-weight: 600;
   color: #d4d4d8;
   background: #27272a;
@@ -1959,6 +1975,7 @@ html.is-dark-screen .tt-tab-count {
   display: inline-flex;
   align-items: center;
   font-size: 11px;
+  line-height: 1.2;
   font-weight: 600;
   border: 1px solid transparent;
   border-radius: 999px;
@@ -1966,9 +1983,8 @@ html.is-dark-screen .tt-tab-count {
 }
 
 .tt-missed-item-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -1977,16 +1993,19 @@ html.is-dark-screen .tt-tab-count {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  padding: 7px 10px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 7px 6px;
   border-radius: 9px;
   font-family: inherit;
   font-size: 12px;
+  line-height: 1.1;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .tt-missed-action-btn.is-add {
-  flex: 1;
   border: 1px solid rgba(245, 158, 11, 0.45);
   background: rgba(245, 158, 11, 0.14);
   color: #fbbf24;
