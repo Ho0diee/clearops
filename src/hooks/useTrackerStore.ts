@@ -812,7 +812,7 @@ export function useTrackerStore() {
 
       // 1. Hydrate cloud timelog
       try {
-        const resp = await fetch('/api/timelog');
+        const resp = await fetch('/api/timelog', { cache: 'no-store' });
         if (resp.ok) {
           const data = (await resp.json()) as { ok?: boolean; state?: Partial<TrackerState> | null };
           if (!cancelled && data.ok && data.state) {
@@ -2149,7 +2149,7 @@ export function useTrackerStore() {
             ...prev.goalGroupColors,
             [key]: cleanColor,
           },
-          updatedAtMs: nowMs,
+          updatedAtMs: Math.max(nowMs, (prev.updatedAtMs || 0) + 1),
         }),
         true
       );
@@ -2170,7 +2170,7 @@ export function useTrackerStore() {
             ...prev.categoryColors,
             [key]: cleanColor,
           },
-          updatedAtMs: nowMs,
+          updatedAtMs: Math.max(nowMs, (prev.updatedAtMs || 0) + 1),
         }),
         true
       );

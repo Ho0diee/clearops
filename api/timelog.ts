@@ -122,6 +122,14 @@ export async function POST(request: Request): Promise<Response> {
         ...incoming,
         entries: mergedEntries,
         categories: Array.from(catSet),
+        categoryColors: {
+          ...(existing.categoryColors || {}),
+          ...(incoming.categoryColors || {}),
+        },
+        goalGroupColors: {
+          ...(existing.goalGroupColors || {}),
+          ...(incoming.goalGroupColors || {}),
+        },
         active: existingMaxEntryMs > incomingMaxEntryMs ? existing.active : incoming.active,
       };
     } else {
