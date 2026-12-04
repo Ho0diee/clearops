@@ -1266,9 +1266,32 @@ html.is-dark-screen .tt-tab-count {
 }
 
 .tt-goals-date-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
   font-weight: 600;
   color: #a1a1aa;
+}
+
+.tt-goals-date-sub.is-today {
+  margin-top: 2px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.tt-goals-today-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.8);
 }
 
 .tt-goals-week-strip {
@@ -1295,13 +1318,21 @@ html.is-dark-screen .tt-tab-count {
 }
 
 .tt-goals-week-pill.is-today {
-  border-color: #3f3f46;
+  border-color: #71717a;
+  color: #f4f4f5;
 }
 
 .tt-goals-week-pill.is-active {
   background: #27272a;
   border-color: #f59e0b;
   color: #f59e0b;
+}
+
+.tt-goals-week-pill.is-today.is-active {
+  background: #f59e0b;
+  border-color: #f59e0b;
+  color: #0f0f10;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.38);
 }
 
 .tt-goals-week-wd {

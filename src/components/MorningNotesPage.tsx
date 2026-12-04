@@ -1367,7 +1367,10 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
 
         <div className="tt-goals-date-btn">
           <h1 className="tt-morning-date">{cleanDate}</h1>
-          <span className="tt-goals-date-sub">{relativeDateLabel}</span>
+          <span className={`tt-goals-date-sub ${dayDiff === 0 ? 'is-today' : ''}`}>
+            {dayDiff === 0 && <span className="tt-goals-today-dot" aria-hidden="true" />}
+            {relativeDateLabel}
+          </span>
         </div>
 
         <button
