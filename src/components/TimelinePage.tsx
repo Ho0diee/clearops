@@ -112,8 +112,6 @@ export function TimelinePage({
   const [editNotes, setEditNotes] = useState('');
   const [editStartTime, setEditStartTime] = useState('');
   const [editEndTime, setEditEndTime] = useState('');
-  const [linkPrevNeighbor, setLinkPrevNeighbor] = useState(true);
-  const [linkNextNeighbor, setLinkNextNeighbor] = useState(true);
   const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
   const [renamingSubcategory, setRenamingSubcategory] = useState<{
     category: string;
@@ -331,24 +329,12 @@ export function TimelinePage({
   };
 
   const startEditing = (entry: TimeEntry) => {
-    const { prevEntry, nextEntry, nextIsLive } = getEntryNeighbors(entry);
     setEditingId(entry.id);
     setEditCategory(entry.category);
     setEditTask(entry.task);
     setEditNotes(entry.notes);
     setEditStartTime(formatTimeInputValue(entry.startMs));
     setEditEndTime(formatTimeInputValue(entry.endMs));
-    setLinkPrevNeighbor(
-      Boolean(prevEntry && Math.abs(entry.startMs - prevEntry.endMs) <= 2 * 60_000),
-    );
-    setLinkNextNeighbor(
-      Boolean(
-        (nextEntry && Math.abs(nextEntry.startMs - entry.endMs) <= 2 * 60_000) ||
-          (nextIsLive &&
-            active.mode === 'running' &&
-            Math.abs(active.startedAtMs - entry.endMs) <= 2 * 60_000),
-      ),
-    );
     setCollapsedIds((prev) => {
       const next = new Set(prev);
       next.delete(entry.id);
@@ -387,14 +373,14 @@ export function TimelinePage({
     const { startMs, endMs, startChanged, endChanged, valid } = resolveEditedTimes(entry);
     if (!valid) return;
     const { prevEntry, nextEntry, nextIsLive } = getEntryNeighbors(entry);
-    const canAdjustPrev = Boolean(
-      startChanged && linkPrevNeighbor && prevEntry && startMs > prevEntry.startMs + 1000,
+    const shouldAdjustPrev = Boolean(
+      startChanged && prevEntry && startMs > prevEntry.startMs + 1000,
     );
-    const canAdjustNext = Boolean(
-      endChanged && linkNextNeighbor && nextEntry && nextEntry.endMs > endMs + 1000,
+    const shouldAdjustNext = Boolean(
+      endChanged && nextEntry && nextEntry.endMs > endMs + 1000,
     );
-    const canAdjustLive = Boolean(
-      endChanged && linkNextNeighbor && nextIsLive && endMs <= nowMs,
+    const shouldAdjustLive = Boolean(
+      endChanged && nextIsLive && endMs <= nowMs,
     );
 
     onUpdateEntry(entry.id, {
@@ -403,9 +389,9 @@ export function TimelinePage({
       notes: editNotes.trim(),
       startMs,
       endMs,
-      adjustPrevEntryId: canAdjustPrev && prevEntry ? prevEntry.id : null,
-      adjustNextEntryId: canAdjustNext && nextEntry ? nextEntry.id : null,
-      adjustLiveStart: canAdjustLive,
+      adjustPrevEntryId: shouldAdjustPrev && prevEntry ? prevEntry.id : null,
+      adjustNextEntryId: shouldAdjustNext && nextEntry ? nextEntry.id : null,
+      adjustLiveStart: shouldAdjustLive,
     });
     setEditingId(null);
   };
@@ -419,12 +405,7 @@ export function TimelinePage({
   }, [categories, editCategory]);
 
   const renderEditForm = (entry: TimeEntry) => {
-    const { startMs, endMs, startChanged, endChanged, valid: timesValid } =
-      resolveEditedTimes(entry);
-    const { prevEntry, nextEntry, nextIsLive } = getEntryNeighbors(entry);
-    const prevCanAdjust = Boolean(prevEntry && startMs > prevEntry.startMs + 1000);
-    const nextCanAdjust = Boolean(nextEntry && nextEntry.endMs > endMs + 1000);
-    const liveCanAdjust = Boolean(nextIsLive && endMs <= nowMs);
+    const { valid: timesValid } = resolveEditedTimes(entry);
 
     return (
       <div className="tt-edit-box">
@@ -435,16 +416,7 @@ export function TimelinePage({
               type="time"
               className="tt-input tt-time-input"
               value={editStartTime}
-              onChange={(e) => {
-                const val = e.target.value;
-                setEditStartTime(val);
-                if (prevEntry) {
-                  const parsed = computeLocalFireAtMs(entry.date, val);
-                  if (parsed > 0 && parsed < prevEntry.endMs) {
-                    setLinkPrevNeighbor(true);
-                  }
-                }
-              }}
+              onChange={(e) => setEditStartTime(e.target.value)}
               aria-label="Start time"
             />
           </label>
@@ -454,100 +426,13 @@ export function TimelinePage({
               type="time"
               className="tt-input tt-time-input"
               value={editEndTime}
-              onChange={(e) => {
-                const val = e.target.value;
-                setEditEndTime(val);
-                const parsed = computeLocalFireAtMs(entry.date, val);
-                if (nextEntry && parsed > nextEntry.startMs) {
-                  setLinkNextNeighbor(true);
-                } else if (
-                  nextIsLive &&
-                  active.mode === 'running' &&
-                  parsed > active.startedAtMs
-                ) {
-                  setLinkNextNeighbor(true);
-                }
-              }}
+              onChange={(e) => setEditEndTime(e.target.value)}
               aria-label="End time"
             />
           </label>
         </div>
         {!timesValid && (
           <div className="tt-time-adjust-error">End time must be after start time.</div>
-        )}
-        {timesValid && startChanged && prevEntry && (
-          <label className="tt-time-adjust-link-row">
-            <input
-              type="checkbox"
-              checked={linkPrevNeighbor && prevCanAdjust}
-              disabled={!prevCanAdjust}
-              onChange={(e) => setLinkPrevNeighbor(e.target.checked)}
-            />
-            <span className="tt-time-adjust-link-text">
-              <span className="tt-time-adjust-link-label">
-                {prevCanAdjust
-                  ? `Also move previous task end to ${formatShortTime(startMs)}?`
-                  : `Earlier than previous task start (${formatShortTime(prevEntry.startMs)})`}
-              </span>
-              <span className="tt-time-adjust-link-meta">
-                {prevEntry.task || prevEntry.category} ·{' '}
-                {formatShortTime(prevEntry.startMs)} – {formatShortTime(prevEntry.endMs)}
-                {linkPrevNeighbor && prevCanAdjust
-                  ? ` → ${formatShortTime(startMs)}`
-                  : ''}
-              </span>
-            </span>
-          </label>
-        )}
-        {timesValid && endChanged && nextEntry && (
-          <label className="tt-time-adjust-link-row">
-            <input
-              type="checkbox"
-              checked={linkNextNeighbor && nextCanAdjust}
-              disabled={!nextCanAdjust}
-              onChange={(e) => setLinkNextNeighbor(e.target.checked)}
-            />
-            <span className="tt-time-adjust-link-text">
-              <span className="tt-time-adjust-link-label">
-                {nextCanAdjust
-                  ? `Also move next task start to ${formatShortTime(endMs)}?`
-                  : `Later than next task end (${formatShortTime(nextEntry.endMs)})`}
-              </span>
-              <span className="tt-time-adjust-link-meta">
-                {nextEntry.task || nextEntry.category} ·{' '}
-                {formatShortTime(nextEntry.startMs)}
-                {linkNextNeighbor && nextCanAdjust
-                  ? ` → ${formatShortTime(endMs)}`
-                  : ''}{' '}
-                – {formatShortTime(nextEntry.endMs)}
-              </span>
-            </span>
-          </label>
-        )}
-        {timesValid && endChanged && nextIsLive && active.mode === 'running' && (
-          <label className="tt-time-adjust-link-row">
-            <input
-              type="checkbox"
-              checked={linkNextNeighbor && liveCanAdjust}
-              disabled={!liveCanAdjust}
-              onChange={(e) => setLinkNextNeighbor(e.target.checked)}
-            />
-            <span className="tt-time-adjust-link-text">
-              <span className="tt-time-adjust-link-label">
-                {liveCanAdjust
-                  ? `Also move live task start to ${formatShortTime(endMs)}?`
-                  : 'End time is in the future'}
-              </span>
-              <span className="tt-time-adjust-link-meta">
-                {active.task || active.category} (Live) ·{' '}
-                {formatShortTime(active.startedAtMs)}
-                {linkNextNeighbor && liveCanAdjust
-                  ? ` → ${formatShortTime(endMs)}`
-                  : ''}{' '}
-                – Now
-              </span>
-            </span>
-          </label>
         )}
         <select
           className="tt-select tt-select-sm"
