@@ -80,7 +80,7 @@ export function TimelinePage({
   const [viewMode, setViewMode] = useState<DayLogViewMode>('by-category');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
-  const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
     () => new Set(),
   );
   const [expandedSubcategories, setExpandedSubcategories] = useState<Set<string>>(
@@ -241,7 +241,7 @@ export function TimelinePage({
   };
 
   const toggleCategoryExpand = (cat: string) => {
-    setCollapsedCategories((prev) => {
+    setExpandedCategories((prev) => {
       const next = new Set(prev);
       if (next.has(cat)) {
         next.delete(cat);
@@ -525,14 +525,12 @@ export function TimelinePage({
             {' · '}
             {totalSessionCount} {totalSessionCount === 1 ? 'session' : 'sessions'}
           </div>
-          {gapReport.totalGapMs > 0 ? (
+          {gapReport.totalGapMs > 0 && (
             <span className="tt-gap-badge is-warn">
               <AlertCircle size={13} />
               {formatDurationBrief(gapReport.totalGapMs)} unlogged
             </span>
-          ) : dayEntries.length > 0 || showLiveToday ? (
-            <span className="tt-gap-badge is-clean">Gapless</span>
-          ) : null}
+          )}
         </div>
 
         <div className="tt-log-view-switcher" role="tablist" aria-label="Day log view mode">
@@ -567,7 +565,11 @@ export function TimelinePage({
         <section className="tt-timeline-list">
           {categoryGroups.map((group) => {
             const catColor = getCategoryColor(group.category);
-            const isExpanded = !collapsedCategories.has(group.category);
+            const isExpanded =
+              expandedCategories.has(group.category) ||
+              group.subcategories.some((sub) =>
+                sub.items.some((item) => item.entry !== null && editingId === item.entry.id),
+              );
             const isRenamingCat = renamingCategory === group.category;
             const pct = Math.max(
               4,
