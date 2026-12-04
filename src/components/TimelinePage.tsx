@@ -14,7 +14,11 @@ import {
 } from 'lucide-react';
 import { AutoGrowInput } from './AutoGrowInput';
 import { ActiveSession, TimeEntry } from '../types/tracker';
-import { getCategoryColor, getSubcategoryColor } from '../utils/categoryColors';
+import {
+  CATEGORY_COLOR_PALETTE,
+  getCategoryColor,
+  getSubcategoryColor,
+} from '../utils/categoryColors';
 import {
   addDaysIso,
   computeDayGaps,
@@ -31,6 +35,7 @@ interface TimelinePageProps {
   entries: TimeEntry[];
   active: ActiveSession;
   categories: string[];
+  categoryColors: Record<string, string>;
   onUpdateEntry: (
     id: string,
     patch: {
@@ -48,6 +53,7 @@ interface TimelinePageProps {
     oldSubcategory: string,
     newSubcategory: string,
   ) => void;
+  onSetCategoryColor: (categoryName: string, colorId: string) => void;
 }
 
 type DayLogViewMode = 'by-time' | 'by-category';
@@ -80,10 +86,12 @@ export function TimelinePage({
   entries,
   active,
   categories,
+  categoryColors,
   onUpdateEntry,
   onDeleteEntry,
   onRenameCategory,
   onRenameSubcategory,
+  onSetCategoryColor,
 }: TimelinePageProps) {
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateIso());
   const [viewMode, setViewMode] = useState<DayLogViewMode>('by-category');
@@ -445,6 +453,7 @@ export function TimelinePage({
     const isExpanded = editingId === entry.id || !collapsedIds.has(entry.id);
     const isEditing = editingId === entry.id;
     const durMs = Math.max(0, entry.endMs - entry.startMs);
+    const entryColor = getCategoryColor(entry.category, categoryColors);
 
     return (
       <div key={entry.id} className="tt-card tt-entry-card">
@@ -463,7 +472,16 @@ export function TimelinePage({
             </div>
             <div className="tt-entry-category-row">
               <div className="tt-entry-cat-task">
-                <span className="tt-category-chip">{entry.category}</span>
+                <span
+                  className="tt-category-chip"
+                  style={{
+                    backgroundColor: entryColor.chipBg,
+                    borderColor: entryColor.border,
+                    color: entryColor.text,
+                  }}
+                >
+                  {entry.category}
+                </span>
                 {entry.task && <span className="tt-task-title">{entry.task}</span>}
               </div>
               <span className="tt-chevron" aria-hidden="true">
@@ -659,7 +677,7 @@ export function TimelinePage({
               style={{
                 left: `${b.left}%`,
                 width: `${b.width}%`,
-                backgroundColor: getCategoryColor(b.category).accent,
+                backgroundColor: getCategoryColor(b.category, categoryColors).accent,
               }}
             />
           ))}
@@ -703,7 +721,7 @@ export function TimelinePage({
       ) : viewMode === 'by-category' ? (
         <section className="tt-timeline-list">
           {categoryGroups.map((group) => {
-            const catColor = getCategoryColor(group.category);
+            const catColor = getCategoryColor(group.category, categoryColors);
             const isExpanded =
               expandedCategories.has(group.category) ||
               group.subcategories.some((sub) =>
@@ -733,39 +751,55 @@ export function TimelinePage({
                   }}
                 >
                   {isRenamingCat ? (
-                    <div className="tt-cat-rename-row">
-                      <input
-                        type="text"
-                        className="tt-cat-rename-input"
-                        value={renameDraft}
-                        autoFocus
-                        aria-label="Rename category"
-                        onChange={(e) => setRenameDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            submitRenameCategory(group.category);
-                          } else if (e.key === 'Escape') {
-                            cancelRename();
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="tt-cat-rename-btn is-save"
-                        onClick={() => submitRenameCategory(group.category)}
-                        aria-label="Save category name"
-                      >
-                        <Check size={14} strokeWidth={2.5} />
-                      </button>
-                      <button
-                        type="button"
-                        className="tt-cat-rename-btn"
-                        onClick={cancelRename}
-                        aria-label="Cancel rename"
-                      >
-                        <X size={14} strokeWidth={2.5} />
-                      </button>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
+                      <div className="tt-cat-rename-row">
+                        <input
+                          type="text"
+                          className="tt-cat-rename-input"
+                          value={renameDraft}
+                          autoFocus
+                          aria-label="Rename category"
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              submitRenameCategory(group.category);
+                            } else if (e.key === 'Escape') {
+                              cancelRename();
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="tt-cat-rename-btn is-save"
+                          onClick={() => submitRenameCategory(group.category)}
+                          aria-label="Save category name"
+                        >
+                          <Check size={14} strokeWidth={2.5} />
+                        </button>
+                        <button
+                          type="button"
+                          className="tt-cat-rename-btn"
+                          onClick={cancelRename}
+                          aria-label="Cancel rename"
+                        >
+                          <X size={14} strokeWidth={2.5} />
+                        </button>
+                      </div>
+                      <div className="tt-group-color-swatches" role="group" aria-label="Category color">
+                        {CATEGORY_COLOR_PALETTE.map((swatch) => (
+                          <button
+                            key={swatch.id}
+                            type="button"
+                            className={`tt-group-color-swatch ${
+                              catColor.id === swatch.id ? 'is-picked' : ''
+                            }`}
+                            style={{ backgroundColor: swatch.accent }}
+                            aria-label={`${swatch.label} color`}
+                            onClick={() => onSetCategoryColor(group.category, swatch.id)}
+                          />
+                        ))}
+                      </div>
                     </div>
                   ) : (
                     <div className="tt-cat-accordion-top">
@@ -815,7 +849,11 @@ export function TimelinePage({
                 {isExpanded && (
                   <div className="tt-subcat-list">
                     {group.subcategories.map((sub) => {
-                      const subColor = getSubcategoryColor(group.category, sub.key);
+                      const subColor = getSubcategoryColor(
+                        group.category,
+                        sub.key,
+                        categoryColors,
+                      );
                       const subCompoundKey = `${group.category}::${sub.key}`;
                       const isSubExpanded =
                         expandedSubcategories.has(subCompoundKey) ||

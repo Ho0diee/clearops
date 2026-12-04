@@ -53,6 +53,7 @@ function createDefaultState(): TrackerState {
     morningNotes: {},
     dayGoals: {},
     goalGroupColors: {},
+    categoryColors: {},
     dismissedSeriesDates: {},
     morningReminders: { ...DEFAULT_MORNING_REMINDERS },
     updatedAtMs: 0,
@@ -161,6 +162,16 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     }
   }
 
+  const categoryColors: Record<string, string> = {};
+  if (raw.categoryColors && typeof raw.categoryColors === 'object') {
+    for (const [k, v] of Object.entries(raw.categoryColors)) {
+      const cleanKey = k.trim().toLowerCase();
+      if (cleanKey && typeof v === 'string' && v.trim()) {
+        categoryColors[cleanKey] = v.trim();
+      }
+    }
+  }
+
   const dismissedSeriesDates: Record<string, string[]> = {};
   if (raw.dismissedSeriesDates && typeof raw.dismissedSeriesDates === 'object') {
     for (const [d, list] of Object.entries(raw.dismissedSeriesDates)) {
@@ -206,6 +217,7 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     morningNotes,
     dayGoals: backfillMissingSeriesGroups(dayGoals),
     goalGroupColors,
+    categoryColors,
     dismissedSeriesDates,
     morningReminders,
     updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : 0,
@@ -1560,9 +1572,17 @@ export function useTrackerStore() {
         nextActive = { ...prev.active, draftCategory: newTrim };
       }
 
+      const nextCategoryColors = { ...prev.categoryColors };
+      if (nextCategoryColors[oldLower]) {
+        const preservedColor = nextCategoryColors[oldLower];
+        delete nextCategoryColors[oldLower];
+        nextCategoryColors[newTrim.toLowerCase()] = preservedColor;
+      }
+
       const nextState: TrackerState = {
         ...prev,
         categories: nextCategories,
+        categoryColors: nextCategoryColors,
         entries: nextEntries,
         active: nextActive,
         updatedAtMs: nowMs,
@@ -2088,6 +2108,27 @@ export function useTrackerStore() {
     [updateState]
   );
 
+  const setCategoryColor = useCallback(
+    (categoryName: string, colorId: string) => {
+      const key = categoryName.trim().toLowerCase();
+      const cleanColor = colorId.trim();
+      if (!key || !cleanColor) return;
+      const nowMs = Date.now();
+      updateState(
+        (prev) => ({
+          ...prev,
+          categoryColors: {
+            ...prev.categoryColors,
+            [key]: cleanColor,
+          },
+          updatedAtMs: nowMs,
+        }),
+        true
+      );
+    },
+    [updateState]
+  );
+
   const updateMorningReminders = useCallback(
     (patch: Partial<MorningReminderSettings>) => {
       const nowMs = Date.now();
@@ -2249,6 +2290,7 @@ export function useTrackerStore() {
     setDayGoalGroupColor,
     renameCategory,
     renameSubcategory,
+    setCategoryColor,
     addCategory,
     updateMorningReminders,
     refreshCategories,

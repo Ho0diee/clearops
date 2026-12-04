@@ -83,6 +83,7 @@ export interface TrackerState {
   morningNotes: Record<string, string>;
   dayGoals: Record<string, DayGoalItem[]>;
   goalGroupColors: Record<string, string>;
+  categoryColors: Record<string, string>;
   dismissedSeriesDates?: Record<string, string[]>;
   morningReminders: MorningReminderSettings;
   updatedAtMs: number;

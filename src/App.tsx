@@ -128,6 +128,7 @@ export const App: React.FC = () => {
     setDayGoalGroupColor,
     renameCategory,
     renameSubcategory,
+    setCategoryColor,
     addCategory,
   } = useTrackerStore();
 
@@ -164,10 +165,12 @@ export const App: React.FC = () => {
             entries={state.entries}
             active={state.active}
             categories={state.categories}
+            categoryColors={state.categoryColors}
             onUpdateEntry={updateEntry}
             onDeleteEntry={deleteEntry}
             onRenameCategory={renameCategory}
             onRenameSubcategory={renameSubcategory}
+            onSetCategoryColor={setCategoryColor}
           />
         ) : (
           <MorningNotesPage
