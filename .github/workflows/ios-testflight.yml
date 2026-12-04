@@ -1,0 +1,160 @@
+name: Build & Upload iOS to TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "Main iOS App Bundle ID (must match your App Store Connect app)"
+        required: false
+        default: "com.airbnb710.intuition"
+
+jobs:
+  testflight:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_BUNDLE_ID: ${{ inputs.bundle_id || secrets.APPLE_BUNDLE_ID || 'com.airbnb710.intuition' }}
+      BUILD_NUMBER: ${{ github.run_number }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify required Apple secrets
+        run: |
+          missing=0
+          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID APPLE_DIST_CERT_P12_BASE64 APPLE_DIST_CERT_PASSWORD ASC_KEY_P8_BASE64; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required GitHub Actions secret: $name"
+              missing=1
+            fi
+          done
+          exit $missing
+        env:
+          APPLE_DIST_CERT_P12_BASE64: ${{ secrets.APPLE_DIST_CERT_P12_BASE64 }}
+          APPLE_DIST_CERT_PASSWORD: ${{ secrets.APPLE_DIST_CERT_PASSWORD }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+
+      - name: Generate opaque 1024x1024 AppIcon.png
+        run: |
+          swift - <<'SWIFT'
+          import Foundation
+          import CoreGraphics
+          import ImageIO
+          import UniformTypeIdentifiers
+
+          let srcURL = URL(fileURLWithPath: "public/icon-512.png")
+          let dstURL = URL(fileURLWithPath: "ios/Intuition/Assets.xcassets/AppIcon.appiconset/AppIcon.png")
+          guard let src = CGImageSourceCreateWithURL(srcURL as CFURL, nil),
+                let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+            fatalError("Failed to read public/icon-512.png")
+          }
+          let size = 1024
+          let cs = CGColorSpaceCreateDeviceRGB()
+          let bitmapInfo = CGImageAlphaInfo.noneSkipLast.rawValue
+          guard let ctx = CGContext(
+            data: nil,
+            width: size,
+            height: size,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: cs,
+            bitmapInfo: bitmapInfo
+          ) else {
+            fatalError("Failed to create CGContext")
+          }
+          ctx.setFillColor(red: 15.0/255.0, green: 15.0/255.0, blue: 16.0/255.0, alpha: 1.0)
+          ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
+          ctx.interpolationQuality = .high
+          ctx.draw(img, in: CGRect(x: 0, y: 0, width: size, height: size))
+          guard let outImg = ctx.makeImage(),
+                let dest = CGImageDestinationCreateWithURL(dstURL as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            fatalError("Failed to create PNG destination")
+          }
+          CGImageDestinationAddImage(dest, outImg, nil)
+          guard CGImageDestinationFinalize(dest) else {
+            fatalError("Failed to write AppIcon.png")
+          }
+          print("Generated opaque 1024x1024 AppIcon.png")
+          SWIFT
+
+      - name: Install XcodeGen and generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios
+          xcodegen generate
+
+      - name: Import Apple Distribution certificate and App Store Connect API Key
+        env:
+          APPLE_DIST_CERT_P12_BASE64: ${{ secrets.APPLE_DIST_CERT_P12_BASE64 }}
+          APPLE_DIST_CERT_PASSWORD: ${{ secrets.APPLE_DIST_CERT_PASSWORD }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          KEYCHAIN_PASS="temp-ci-keychain-pass"
+          CERT_PATH="$RUNNER_TEMP/dist_cert.p12"
+          ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+
+          echo "$APPLE_DIST_CERT_P12_BASE64" | base64 --decode > "$CERT_PATH"
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$ASC_KEY_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$APPLE_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+          rm -f "$CERT_PATH"
+
+      - name: Write ExportOptions.plist
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>destination</key>
+            <string>upload</string>
+            <key>signingStyle</key>
+            <string>automatic</string>
+            <key>teamID</key>
+            <string>${APPLE_TEAM_ID}</string>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Archive iOS app
+        run: |
+          xcodebuild archive \
+            -project ios/Intuition.xcodeproj \
+            -scheme Intuition \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/Intuition.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Export and upload to TestFlight
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Intuition.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Clean up signing artifacts
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/dist_cert.p12"
+          security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" || true

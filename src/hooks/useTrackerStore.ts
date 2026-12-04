@@ -26,6 +26,7 @@ import {
   getLocalDateIso,
   getNextSundayIso,
 } from '../utils/time.js';
+import { syncIosLiveActivity } from '../utils/iosLiveActivity.js';
 
 const STORAGE_KEY = 'timetrack_state_v1';
 const WEEKDAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -496,6 +497,10 @@ export function useTrackerStore() {
 
   const stateRef = useRef(state);
   stateRef.current = state;
+
+  useEffect(() => {
+    syncIosLiveActivity(state.active);
+  }, [state.active]);
   const authRef = useRef(sheetsAuth);
   authRef.current = sheetsAuth;
   const lastCatFetchMsRef = useRef(0);

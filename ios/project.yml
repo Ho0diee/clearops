@@ -1,0 +1,53 @@
+name: Intuition
+options:
+  bundleIdPrefix: com.airbnb710
+  deploymentTarget:
+    iOS: "16.2"
+  xcodeVersion: "16.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "${BUILD_NUMBER}"
+    DEVELOPMENT_TEAM: "${APPLE_TEAM_ID}"
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+    SUPPORTS_MACCATALYST: NO
+
+targets:
+  Intuition:
+    type: application
+    platform: iOS
+    sources:
+      - path: Intuition
+        excludes:
+          - Info.plist
+      - path: Shared
+    info:
+      path: Intuition/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "${APPLE_BUNDLE_ID}"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: Intuition/Info.plist
+    dependencies:
+      - target: IntuitionLiveActivity
+        embed: true
+
+  IntuitionLiveActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: IntuitionLiveActivity
+        excludes:
+          - Info.plist
+      - path: Shared
+    info:
+      path: IntuitionLiveActivity/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "${APPLE_BUNDLE_ID}.LiveActivity"
+        INFOPLIST_FILE: IntuitionLiveActivity/Info.plist
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
