@@ -4745,3 +4745,38 @@ html.is-dark-screen {
   font-weight: 500;
   color: var(--d-ink-3);
 }
+
+/* Track notes grow with content instead of scrolling inside a small box */
+.tk-textarea.tk-notes-autogrow {
+  min-height: 112px;
+  line-height: 1.5;
+  resize: none;
+  overflow: hidden;
+}
+
+/* No accidental text selection while pressing-and-holding or dragging.
+   Inputs and text areas stay selectable so editing still works. */
+.tl-page .tt-timeline-list,
+.tl-page .tt-timeline-list *,
+.tt-goals-card,
+.tt-goals-card *,
+.lp-target,
+.lp-target *,
+.dt-sheet,
+.dt-sheet *,
+.as-backdrop,
+.as-backdrop * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.tl-page .tt-timeline-list input,
+.tl-page .tt-timeline-list textarea,
+.tl-page .tt-timeline-list select,
+.tt-goals-card input,
+.tt-goals-card textarea {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}

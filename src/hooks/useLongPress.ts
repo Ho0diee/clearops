@@ -36,6 +36,11 @@ export function useLongPress() {
         timerRef.current = window.setTimeout(() => {
           timerRef.current = null;
           firedRef.current = true;
+          try {
+            window.getSelection()?.removeAllRanges();
+          } catch {
+            /* ignore */
+          }
           if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
             try {
               navigator.vibrate(10);
@@ -61,6 +66,11 @@ export function useLongPress() {
       onPointerLeave: clear,
       onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
         e.preventDefault();
+        try {
+          window.getSelection()?.removeAllRanges();
+        } catch {
+          /* ignore */
+        }
         if (firedRef.current) return;
         clear();
         onLongPress();

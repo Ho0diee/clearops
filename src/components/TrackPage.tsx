@@ -85,8 +85,7 @@ export const TrackPage: React.FC<TrackPageProps> = ({
       const activeId = (document.activeElement as HTMLElement | null)?.id;
       if (
         activeId === 'tt-category-select' ||
-        activeId === 'tt-exact-task' ||
-        activeId === 'tt-task-notes'
+        activeId === 'tt-exact-task'
       ) {
         snapFormToViewport();
       }
@@ -568,14 +567,13 @@ export const TrackPage: React.FC<TrackPageProps> = ({
           <label className="tk-label" htmlFor="tt-task-notes">
             Notes
           </label>
-          <textarea
+          <AutoGrowInput
             id="tt-task-notes"
-            className="tk-textarea"
-            rows={4}
+            multiline
+            className="tk-textarea tk-notes-autogrow"
             placeholder="Details, links, progress…"
             value={currentNotes}
-            onFocus={alignFormViewport}
-            onChange={(e) => handleNotesChange(e.target.value)}
+            onChange={handleNotesChange}
           />
         </div>
       </section>

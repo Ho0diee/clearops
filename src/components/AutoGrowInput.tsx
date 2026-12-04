@@ -6,6 +6,8 @@ export interface AutoGrowInputProps
   onChange: (value: string) => void;
   onSubmitEnter?: () => void;
   moveCursorToEndOnMount?: boolean;
+  /** Allow line breaks (Enter inserts a newline instead of submitting). */
+  multiline?: boolean;
 }
 
 export const AutoGrowInput = forwardRef<HTMLTextAreaElement, AutoGrowInputProps>(
@@ -15,6 +17,7 @@ export const AutoGrowInput = forwardRef<HTMLTextAreaElement, AutoGrowInputProps>
       onChange,
       onSubmitEnter,
       moveCursorToEndOnMount = false,
+      multiline = false,
       onKeyDown,
       className = '',
       ...rest
@@ -55,15 +58,14 @@ export const AutoGrowInput = forwardRef<HTMLTextAreaElement, AutoGrowInputProps>
       <textarea
         ref={innerRef}
         rows={1}
-        enterKeyHint="done"
+        enterKeyHint={multiline ? 'enter' : 'done'}
         className={`tt-autogrow ${className}`.trim()}
         value={value}
         onChange={(e) => {
-          const cleaned = e.target.value.replace(/\r?\n/g, ' ');
-          onChange(cleaned);
+          onChange(multiline ? e.target.value : e.target.value.replace(/\r?\n/g, ' '));
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          if (e.key === 'Enter' && !multiline) {
             e.preventDefault();
             if (onSubmitEnter) {
               onSubmitEnter();
