@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Pencil, Play, Plus, Square, X } from 'lucide-react';
+import { AutoGrowInput } from './AutoGrowInput';
 import type { ActiveSession, TimeEntry } from '../types/tracker';
 import { findTaskUmbrellaSuggestions } from '../utils/taskSuggestions';
 import {
@@ -55,7 +56,7 @@ export const TrackPage: React.FC<TrackPageProps> = ({
     kind: 'ok' | 'warn';
     text: string;
   } | null>(null);
-  const taskInputRef = useRef<HTMLInputElement | null>(null);
+  const taskInputRef = useRef<HTMLTextAreaElement | null>(null);
   const formAnchorRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
 
@@ -534,17 +535,16 @@ export const TrackPage: React.FC<TrackPageProps> = ({
           <label className="tk-label" htmlFor="tt-exact-task">
             {active.mode === 'negative' ? 'Next task' : 'Task'}
           </label>
-          <input
+          <AutoGrowInput
             ref={taskInputRef}
             id="tt-exact-task"
-            type="text"
-            className={`tk-input ${active.mode === 'negative' ? 'is-prompt' : ''}`.trim()}
+            className={`tk-input tk-task-autogrow ${active.mode === 'negative' ? 'is-prompt' : ''}`.trim()}
             placeholder={
               active.mode === 'negative' ? 'What are you switching to?' : 'What are you working on?'
             }
             value={currentTask}
             onFocus={alignFormViewport}
-            onChange={(e) => handleTaskChange(e.target.value)}
+            onChange={handleTaskChange}
           />
 
           {taskSuggestions.length > 0 && (

@@ -4151,3 +4151,41 @@ html.is-dark-screen {
 .tl-page .tt-subcat-count {
   white-space: nowrap;
 }
+
+/* Auto-growing multi-line title inputs */
+.tt-autogrow {
+  display: block;
+  resize: none;
+  overflow: hidden;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 16px;
+}
+
+.tk-input.tk-task-autogrow {
+  height: auto;
+  min-height: 48px;
+  padding: 12px 14px;
+  line-height: 1.45;
+}
+
+.tt-goal-edit-input.tt-autogrow {
+  padding: 6px 8px;
+  line-height: 1.4;
+}
+
+.tt-goal-add-input.tt-autogrow {
+  padding: 10px 12px;
+  line-height: 1.4;
+}
+
+.tl-page .tt-input.tt-autogrow {
+  padding: 10px 12px;
+  line-height: 1.4;
+}
+
+.tl-page .tt-cat-rename-input.tt-autogrow {
+  padding: 6px 10px;
+  line-height: 1.35;
+}

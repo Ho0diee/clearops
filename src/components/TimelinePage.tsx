@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { AutoGrowInput } from './AutoGrowInput';
 import { ActiveSession, TimeEntry } from '../types/tracker';
 import { getCategoryColor, getSubcategoryColor } from '../utils/categoryColors';
 import {
@@ -402,12 +403,11 @@ export function TimelinePage({
             </option>
           ))}
         </select>
-        <input
-          type="text"
+        <AutoGrowInput
           className="tt-input"
           value={editTask}
-          onChange={(e) => setEditTask(e.target.value)}
-          placeholder="Exact task"
+          onChange={setEditTask}
+          placeholder="Task"
           aria-label="Exact task"
         />
         <textarea
@@ -838,18 +838,18 @@ export function TimelinePage({
                         >
                           {isRenamingSub ? (
                             <div className="tt-cat-rename-row">
-                              <input
-                                type="text"
+                              <AutoGrowInput
                                 className="tt-cat-rename-input"
                                 value={renameDraft}
                                 autoFocus
+                                moveCursorToEndOnMount
                                 aria-label="Rename subcategory"
-                                onChange={(e) => setRenameDraft(e.target.value)}
+                                onChange={setRenameDraft}
+                                onSubmitEnter={() =>
+                                  submitRenameSubcategory(group.category, sub.taskLabel)
+                                }
                                 onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    submitRenameSubcategory(group.category, sub.taskLabel);
-                                  } else if (e.key === 'Escape') {
+                                  if (e.key === 'Escape') {
                                     cancelRename();
                                   }
                                 }}

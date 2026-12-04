@@ -18,6 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { AutoGrowInput } from './AutoGrowInput';
 import type {
   DayGoalItem,
   GoalRecurrence,
@@ -1096,18 +1097,16 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
 
           <div className="tt-goal-content">
             {isEditing ? (
-              <input
-                type="text"
+              <AutoGrowInput
                 className="tt-goal-edit-input"
                 value={editingGoalText}
                 autoFocus
-                onChange={(e) => setEditingGoalText(e.target.value)}
+                moveCursorToEndOnMount
+                onChange={setEditingGoalText}
                 onBlur={() => commitInlineEdit(goal.id)}
+                onSubmitEnter={() => commitInlineEdit(goal.id)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    commitInlineEdit(goal.id);
-                  } else if (e.key === 'Escape') {
+                  if (e.key === 'Escape') {
                     setEditingGoalId(null);
                   }
                 }}
@@ -1732,12 +1731,18 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
         <div className="tt-goals-footer">
           {composerMode === 'add' ? (
             <form className="tt-goal-composer-box" onSubmit={handleAddManualGoal}>
-              <input
-                type="text"
+              <AutoGrowInput
                 className="tt-goal-add-input"
                 value={newGoalInput}
                 autoFocus
-                onChange={(e) => setNewGoalInput(e.target.value)}
+                onChange={setNewGoalInput}
+                onSubmitEnter={() => {
+                  const trimmed = newGoalInput.trim();
+                  if (!trimmed) return;
+                  onAddDayGoals(selectedDate, [trimmed]);
+                  setNewGoalInput('');
+                  setComposerMode('none');
+                }}
                 placeholder="Write a goal..."
                 aria-label="Add a goal"
               />
