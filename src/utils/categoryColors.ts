@@ -116,9 +116,15 @@ export function getCategoryColor(category: string): CategoryColorTheme {
 
 export function getSubcategoryColor(
   parentCategory: string,
-  subIndex: number,
+  subcategoryName: string,
 ): CategoryColorTheme {
   const parentIdx = getCategoryPaletteIndex(parentCategory);
-  const offset = 1 + (subIndex % (PALETTE.length - 1));
+  const subKey = (subcategoryName || '').trim().toLowerCase();
+  let hash = 2166136261;
+  for (let i = 0; i < subKey.length; i++) {
+    hash ^= subKey.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  const offset = 1 + (hash % (PALETTE.length - 1));
   return PALETTE[(parentIdx + offset) % PALETTE.length];
 }

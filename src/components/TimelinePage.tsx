@@ -735,8 +735,8 @@ export function TimelinePage({
 
                 {isExpanded && (
                   <div className="tt-subcat-list">
-                    {group.subcategories.map((sub, subIdx) => {
-                      const subColor = getSubcategoryColor(group.category, subIdx);
+                    {group.subcategories.map((sub) => {
+                      const subColor = getSubcategoryColor(group.category, sub.key);
                       const subCompoundKey = `${group.category}::${sub.key}`;
                       const isSubExpanded =
                         expandedSubcategories.has(subCompoundKey) ||
