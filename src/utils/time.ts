@@ -215,3 +215,51 @@ export function computeLocalFireAtMs(dateIso: string, hhmm: string): number {
   if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return 0;
   return new Date(y, m - 1, d, hh, mm, 0, 0).getTime();
 }
+
+export function formatTimeInputValue(ms: number): string {
+  const dt = new Date(ms);
+  return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+}
+
+export function parseTimeInputNearMs(
+  hhmm: string,
+  referenceMs: number,
+  maxMs: number
+): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  if (!match) return null;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+
+  const ref = new Date(referenceMs);
+  const sameDay = new Date(
+    ref.getFullYear(),
+    ref.getMonth(),
+    ref.getDate(),
+    hh,
+    mm,
+    0,
+    0
+  ).getTime();
+
+  if (sameDay <= maxMs) {
+    return sameDay;
+  }
+
+  // Handle late-night rollover (e.g., it's 12:05 AM and user picks 11:50 PM)
+  const prevDay = new Date(
+    ref.getFullYear(),
+    ref.getMonth(),
+    ref.getDate() - 1,
+    hh,
+    mm,
+    0,
+    0
+  ).getTime();
+  if (prevDay <= maxMs && maxMs - prevDay <= 12 * 60 * 60 * 1000) {
+    return prevDay;
+  }
+
+  return sameDay;
+}

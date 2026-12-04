@@ -17,10 +17,12 @@ import { getCategoryColor, getSubcategoryColor } from '../utils/categoryColors';
 import {
   addDaysIso,
   computeDayGaps,
+  computeLocalFireAtMs,
   formatDurationBrief,
   formatHms,
   formatShortDateHeader,
   formatShortTime,
+  formatTimeInputValue,
   getLocalDateIso,
 } from '../utils/time';
 
@@ -30,7 +32,13 @@ interface TimelinePageProps {
   categories: string[];
   onUpdateEntry: (
     id: string,
-    patch: { category?: string; task?: string; notes?: string },
+    patch: {
+      category?: string;
+      task?: string;
+      notes?: string;
+      startMs?: number;
+      endMs?: number;
+    },
   ) => void;
   onDeleteEntry: (id: string) => void;
   onRenameCategory: (oldCategory: string, newCategory: string) => void;
@@ -90,6 +98,8 @@ export function TimelinePage({
   const [editCategory, setEditCategory] = useState('');
   const [editTask, setEditTask] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [editStartTime, setEditStartTime] = useState('');
+  const [editEndTime, setEditEndTime] = useState('');
   const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
   const [renamingSubcategory, setRenamingSubcategory] = useState<{
     category: string;
@@ -302,6 +312,8 @@ export function TimelinePage({
     setEditCategory(entry.category);
     setEditTask(entry.task);
     setEditNotes(entry.notes);
+    setEditStartTime(formatTimeInputValue(entry.startMs));
+    setEditEndTime(formatTimeInputValue(entry.endMs));
     setCollapsedIds((prev) => {
       const next = new Set(prev);
       next.delete(entry.id);
@@ -313,11 +325,30 @@ export function TimelinePage({
     setEditingId(null);
   };
 
-  const saveEditing = (id: string) => {
-    onUpdateEntry(id, {
+  const resolveEditedTimes = (entry: TimeEntry): { startMs: number; endMs: number; valid: boolean } => {
+    const origStartStr = formatTimeInputValue(entry.startMs);
+    const origEndStr = formatTimeInputValue(entry.endMs);
+    const startMs =
+      editStartTime === origStartStr
+        ? entry.startMs
+        : computeLocalFireAtMs(entry.date, editStartTime);
+    const endMs =
+      editEndTime === origEndStr
+        ? entry.endMs
+        : computeLocalFireAtMs(entry.date, editEndTime);
+    const valid = startMs > 0 && endMs > startMs;
+    return { startMs, endMs, valid };
+  };
+
+  const saveEditing = (entry: TimeEntry) => {
+    const { startMs, endMs, valid } = resolveEditedTimes(entry);
+    if (!valid) return;
+    onUpdateEntry(entry.id, {
       category: editCategory,
       task: editTask.trim(),
       notes: editNotes.trim(),
+      startMs,
+      endMs,
     });
     setEditingId(null);
   };
@@ -330,56 +361,85 @@ export function TimelinePage({
     return list;
   }, [categories, editCategory]);
 
-  const renderEditForm = (entry: TimeEntry) => (
-    <div className="tt-edit-box">
-      <select
-        className="tt-select tt-select-sm"
-        value={editCategory}
-        onChange={(e) => setEditCategory(e.target.value)}
-        aria-label="Category"
-      >
-        {editCategories.map((c) => (
-          <option key={c} value={c}>
-            {c}
-          </option>
-        ))}
-      </select>
-      <input
-        type="text"
-        className="tt-input"
-        value={editTask}
-        onChange={(e) => setEditTask(e.target.value)}
-        placeholder="Exact task"
-        aria-label="Exact task"
-      />
-      <textarea
-        className="tt-textarea tt-textarea-sm"
-        value={editNotes}
-        onChange={(e) => setEditNotes(e.target.value)}
-        placeholder="Exact notes"
-        rows={3}
-        aria-label="Exact notes"
-      />
-      <div className="tt-edit-actions">
-        <button
-          type="button"
-          className="tt-btn-sm tt-btn-save"
-          onClick={() => saveEditing(entry.id)}
+  const renderEditForm = (entry: TimeEntry) => {
+    const { valid: timesValid } = resolveEditedTimes(entry);
+    return (
+      <div className="tt-edit-box">
+        <div className="tt-edit-time-row">
+          <label className="tt-edit-time-field">
+            <span className="tt-label">Start</span>
+            <input
+              type="time"
+              className="tt-input tt-time-input"
+              value={editStartTime}
+              onChange={(e) => setEditStartTime(e.target.value)}
+              aria-label="Start time"
+            />
+          </label>
+          <label className="tt-edit-time-field">
+            <span className="tt-label">End</span>
+            <input
+              type="time"
+              className="tt-input tt-time-input"
+              value={editEndTime}
+              onChange={(e) => setEditEndTime(e.target.value)}
+              aria-label="End time"
+            />
+          </label>
+        </div>
+        {!timesValid && (
+          <div className="tt-time-adjust-error">End time must be after start time.</div>
+        )}
+        <select
+          className="tt-select tt-select-sm"
+          value={editCategory}
+          onChange={(e) => setEditCategory(e.target.value)}
+          aria-label="Category"
         >
-          <Check size={14} strokeWidth={2.5} />
-          Save
-        </button>
-        <button
-          type="button"
-          className="tt-btn-sm tt-btn-ghost"
-          onClick={cancelEditing}
-        >
-          <X size={14} strokeWidth={2.5} />
-          Cancel
-        </button>
+          {editCategories.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+        <input
+          type="text"
+          className="tt-input"
+          value={editTask}
+          onChange={(e) => setEditTask(e.target.value)}
+          placeholder="Exact task"
+          aria-label="Exact task"
+        />
+        <textarea
+          className="tt-textarea tt-textarea-sm"
+          value={editNotes}
+          onChange={(e) => setEditNotes(e.target.value)}
+          placeholder="Exact notes"
+          rows={3}
+          aria-label="Exact notes"
+        />
+        <div className="tt-edit-actions">
+          <button
+            type="button"
+            className="tt-btn-sm tt-btn-save"
+            disabled={!timesValid}
+            onClick={() => saveEditing(entry)}
+          >
+            <Check size={14} strokeWidth={2.5} />
+            Save
+          </button>
+          <button
+            type="button"
+            className="tt-btn-sm tt-btn-ghost"
+            onClick={cancelEditing}
+          >
+            <X size={14} strokeWidth={2.5} />
+            Cancel
+          </button>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderEntryCard = (entry: TimeEntry) => {
     const isExpanded = editingId === entry.id || !collapsedIds.has(entry.id);

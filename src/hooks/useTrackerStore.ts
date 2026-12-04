@@ -338,6 +338,89 @@ export function stopTimerTransition(
   };
 }
 
+export function adjustActiveBoundaryTransition(
+  prev: TrackerState,
+  input: {
+    newBoundaryMs: number;
+    adjustPreviousEntryId?: string | null;
+    nowMs?: number;
+  }
+): { nextState: TrackerState; affectedDates: string[] } {
+  if (prev.active.mode === 'idle') {
+    return { nextState: prev, affectedDates: [] };
+  }
+
+  const nowMs = input.nowMs ?? Date.now();
+  const clampedBoundaryMs = Math.min(Math.round(input.newBoundaryMs), nowMs);
+  const affectedDates = new Set<string>([
+    getLocalDateIso(nowMs),
+    getLocalDateIso(clampedBoundaryMs),
+  ]);
+
+  let nextEntries = prev.entries;
+  if (input.adjustPreviousEntryId) {
+    const prevIdx = prev.entries.findIndex((e) => e.id === input.adjustPreviousEntryId);
+    if (prevIdx !== -1) {
+      const target = prev.entries[prevIdx];
+      if (clampedBoundaryMs <= target.startMs + 1000) {
+        return { nextState: prev, affectedDates: [] };
+      }
+      affectedDates.add(target.date);
+      const startIso = getLocalDateIso(target.startMs);
+      const endIso = getLocalDateIso(clampedBoundaryMs - 1);
+      if (startIso === endIso) {
+        nextEntries = prev.entries.map((entry) =>
+          entry.id === target.id
+            ? {
+                ...entry,
+                endMs: clampedBoundaryMs,
+                updatedAtMs: nowMs,
+              }
+            : entry
+        );
+      } else {
+        const splitEntries = buildEntriesAcrossMidnight({
+          startMs: target.startMs,
+          endMs: clampedBoundaryMs,
+          category: target.category,
+          task: target.task,
+          notes: target.notes,
+          nowMs,
+        });
+        for (const seg of splitEntries) {
+          affectedDates.add(seg.date);
+        }
+        nextEntries = [
+          ...prev.entries.slice(0, prevIdx),
+          ...splitEntries,
+          ...prev.entries.slice(prevIdx + 1),
+        ];
+      }
+    }
+  }
+
+  const nextActive: ActiveSession =
+    prev.active.mode === 'running'
+      ? {
+          ...prev.active,
+          startedAtMs: clampedBoundaryMs,
+        }
+      : {
+          ...prev.active,
+          stoppedAtMs: clampedBoundaryMs,
+        };
+
+  return {
+    nextState: {
+      ...prev,
+      entries: nextEntries,
+      active: nextActive,
+      updatedAtMs: nowMs,
+    },
+    affectedDates: Array.from(affectedDates),
+  };
+}
+
 interface ScheduleGoalItemPayload {
   dateIso: string;
   goalId: string;
@@ -907,14 +990,64 @@ export function useTrackerStore() {
     }, true);
   }, [updateState]);
 
+  const adjustActiveBoundary = useCallback(
+    (newBoundaryMs: number, adjustPreviousEntryId?: string | null) => {
+      const nowMs = Date.now();
+      const { nextState, affectedDates } = adjustActiveBoundaryTransition(
+        stateRef.current,
+        {
+          newBoundaryMs,
+          adjustPreviousEntryId,
+          nowMs,
+        }
+      );
+      if (nextState === stateRef.current) return;
+
+      stateRef.current = nextState;
+      saveLocalState(nextState);
+      setState(nextState);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+      void pushToCloud(nextState);
+
+      for (const d of affectedDates) {
+        scheduleSheetSync(d, 0);
+      }
+    },
+    [pushToCloud, scheduleSheetSync]
+  );
+
   const updateEntry = useCallback(
-    (entryId: string, patch: { category?: string; task?: string; notes?: string }) => {
+    (
+      entryId: string,
+      patch: {
+        category?: string;
+        task?: string;
+        notes?: string;
+        startMs?: number;
+        endMs?: number;
+      }
+    ) => {
       const nowMs = Date.now();
       const target = stateRef.current.entries.find((e) => e.id === entryId);
+      if (!target) return;
+
+      const nextStartMs =
+        patch.startMs !== undefined ? Math.round(patch.startMs) : target.startMs;
+      const nextEndMs =
+        patch.endMs !== undefined ? Math.round(patch.endMs) : target.endMs;
+      if (nextEndMs <= nextStartMs) return;
+
+      const nextDate = getLocalDateIso(nextStartMs);
       const nextEntries = stateRef.current.entries.map((entry) =>
         entry.id === entryId
           ? {
               ...entry,
+              date: nextDate,
+              startMs: nextStartMs,
+              endMs: nextEndMs,
               category: patch.category !== undefined ? patch.category : entry.category,
               task: patch.task !== undefined ? patch.task : entry.task,
               notes: patch.notes !== undefined ? patch.notes : entry.notes,
@@ -932,8 +1065,9 @@ export function useTrackerStore() {
       setState(nextState);
       void pushToCloud(nextState);
 
-      if (target) {
-        scheduleSheetSync(target.date, 0);
+      const affectedDates = new Set<string>([target.date, nextDate]);
+      for (const d of affectedDates) {
+        scheduleSheetSync(d, 0);
       }
     },
     [pushToCloud, scheduleSheetSync]
@@ -1470,6 +1604,110 @@ export function useTrackerStore() {
     [pushToCloud, scheduleSheetSync]
   );
 
+  const moveDayGoal = useCallback(
+    (
+      dateIso: string,
+      goalId: string,
+      orderedIds: string[],
+      group: string | undefined
+    ) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      const cleanGroup =
+        typeof group === 'string' && group.trim() ? group.trim() : undefined;
+      const prev = stateRef.current;
+      const sourceList = prev.dayGoals[dateIso] || [];
+      const target = sourceList.find((g) => g.id === goalId);
+      if (!target) return;
+
+      const prevGroup = target.group?.trim() || undefined;
+      const groupChanged = prevGroup !== cleanGroup;
+
+      const byId = new Map<string, DayGoalItem>();
+      for (const item of sourceList) {
+        if (item.id === goalId) {
+          const copy = { ...item };
+          if (cleanGroup) {
+            copy.group = cleanGroup;
+          } else {
+            delete copy.group;
+          }
+          byId.set(item.id, copy);
+        } else {
+          byId.set(item.id, item);
+        }
+      }
+
+      const nextList: DayGoalItem[] = [];
+      const seen = new Set<string>();
+      for (const id of orderedIds) {
+        const found = byId.get(id);
+        if (found && !seen.has(id)) {
+          seen.add(id);
+          nextList.push(found);
+        }
+      }
+      for (const item of sourceList) {
+        if (!seen.has(item.id)) {
+          const found = byId.get(item.id);
+          if (found) nextList.push(found);
+        }
+      }
+
+      const orderChanged =
+        nextList.length !== sourceList.length ||
+        nextList.some((g, i) => g.id !== sourceList[i]?.id);
+
+      if (!groupChanged && !orderChanged) return;
+
+      const targetSeriesId = target.seriesId;
+      const todayIso = getLocalDateIso();
+      const touchedDates = new Set<string>([dateIso]);
+      const nextDayGoals: Record<string, DayGoalItem[]> = {};
+
+      for (const [d, list] of Object.entries(prev.dayGoals)) {
+        if (d === dateIso) {
+          nextDayGoals[d] = nextList;
+        } else if (groupChanged && targetSeriesId && d >= todayIso) {
+          let changed = false;
+          nextDayGoals[d] = list.map((g) => {
+            if (g.seriesId !== targetSeriesId) return g;
+            changed = true;
+            const copy = { ...g };
+            if (cleanGroup) {
+              copy.group = cleanGroup;
+            } else {
+              delete copy.group;
+            }
+            return copy;
+          });
+          if (changed) touchedDates.add(d);
+        } else {
+          nextDayGoals[d] = list;
+        }
+      }
+
+      const nowMs = Date.now();
+      const nextState: TrackerState = {
+        ...prev,
+        dayGoals: nextDayGoals,
+        updatedAtMs: nowMs,
+      };
+      stateRef.current = nextState;
+      saveLocalState(nextState);
+      setState(nextState);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+      void pushToCloud(nextState);
+
+      for (const d of touchedDates) {
+        scheduleSheetSync(d, 0);
+      }
+    },
+    [pushToCloud, scheduleSheetSync]
+  );
+
   const renameDayGoalGroup = useCallback(
     (dateIso: string, oldGroup: string, newGroup: string) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
@@ -1699,6 +1937,7 @@ export function useTrackerStore() {
     stopTimer,
     updateActiveFields,
     resetNegativeToIdle,
+    adjustActiveBoundary,
     updateEntry,
     deleteEntry,
     setMorningNote,
@@ -1711,6 +1950,7 @@ export function useTrackerStore() {
     reorderDayGoals,
     reorderDayGoalsByIds,
     setDayGoalGroup,
+    moveDayGoal,
     renameDayGoalGroup,
     setDayGoalGroupColor,
     renameCategory,

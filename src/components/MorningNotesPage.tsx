@@ -62,11 +62,17 @@ interface MorningNotesPageProps {
     goalId: string,
     notifyAt: string | undefined,
   ) => void;
-  onReorderDayGoals: (dateIso: string, fromIndex: number, toIndex: number) => void;
+  onReorderDayGoals?: (dateIso: string, fromIndex: number, toIndex: number) => void;
   onReorderDayGoalsByIds: (dateIso: string, orderedIds: string[]) => void;
   onSetDayGoalGroup: (
     dateIso: string,
     goalId: string,
+    group: string | undefined,
+  ) => void;
+  onMoveDayGoal: (
+    dateIso: string,
+    goalId: string,
+    orderedIds: string[],
     group: string | undefined,
   ) => void;
   onRenameDayGoalGroup: (dateIso: string, oldGroup: string, newGroup: string) => void;
@@ -94,6 +100,59 @@ interface IndexedGoal {
 type GoalSection =
   | { kind: 'group'; key: string; groupName: string; items: IndexedGoal[] }
   | { kind: 'ungrouped'; key: string; items: IndexedGoal[] };
+
+type GoalDropTarget =
+  | {
+      kind: 'before-section';
+      sectionIdx: number;
+      sectionKey: string;
+    }
+  | {
+      kind: 'after-section';
+      sectionIdx: number;
+      sectionKey: string;
+    }
+  | {
+      kind: 'into-folder';
+      sectionIdx: number;
+      sectionKey: string;
+      groupName: string;
+      position: 'start' | 'end';
+    }
+  | {
+      kind: 'in-folder-before';
+      sectionIdx: number;
+      sectionKey: string;
+      groupName: string;
+      goalId: string;
+    }
+  | {
+      kind: 'in-folder-after';
+      sectionIdx: number;
+      sectionKey: string;
+      groupName: string;
+      goalId: string;
+    };
+
+type SectionDropTarget =
+  | { kind: 'before-section'; sectionIdx: number }
+  | { kind: 'after-section'; sectionIdx: number };
+
+interface ActiveDragState {
+  kind: 'goal' | 'section';
+  pointerId: number;
+  goalId?: string;
+  sourceGroup?: string;
+  sectionKey?: string;
+  sourceSectionIdx?: number;
+  label: string;
+  accentColor?: string;
+  clientX: number;
+  clientY: number;
+  width: number;
+  goalDrop: GoalDropTarget | null;
+  sectionDrop: SectionDropTarget | null;
+}
 
 interface DarkGroupTheme {
   id: string;
@@ -195,9 +254,9 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   onDeleteDayGoal,
   onSetDayGoalRecurrence,
   onSetDayGoalNotification,
-  onReorderDayGoals,
   onReorderDayGoalsByIds,
   onSetDayGoalGroup,
+  onMoveDayGoal,
   onRenameDayGoalGroup,
   goalGroupColors,
   onSetDayGoalGroupColor,
@@ -230,12 +289,11 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [customRepeatDays, setCustomRepeatDays] = useState<number[]>([]);
   const [polishing, setPolishing] = useState(false);
   const [polishError, setPolishError] = useState<string | null>(null);
-  const [draggingGoalId, setDraggingGoalId] = useState<string | null>(null);
-  const [draggingSectionKey, setDraggingSectionKey] = useState<string | null>(null);
+  const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const goalListRef = useRef<HTMLDivElement | null>(null);
-  const draggingIndexRef = useRef<number | null>(null);
-  const draggingSectionIndexRef = useRef<number | null>(null);
+  const activeDragRef = useRef<ActiveDragState | null>(null);
+  const sectionsRef = useRef<GoalSection[]>([]);
 
   const toggleGroupCollapse = (groupKey: string) => {
     const compound = `${selectedDate}::${groupKey}`;
@@ -341,6 +399,8 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     return out;
   }, [goalsForDay]);
 
+  sectionsRef.current = sections;
+
   const handleSelectDate = (nextIso: string) => {
     setSelectedDate(nextIso);
     setComposerMode('none');
@@ -434,129 +494,412 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     setEditingGoalId(null);
   };
 
+  const computeGoalDropTarget = (clientY: number): GoalDropTarget | null => {
+    const listEl = goalListRef.current;
+    if (!listEl) return null;
+
+    const sectionNodes = Array.from(
+      listEl.querySelectorAll<HTMLElement>(':scope > [data-section-index]'),
+    );
+    if (sectionNodes.length === 0) return null;
+
+    const firstNode = sectionNodes[0];
+    const firstRect = firstNode.getBoundingClientRect();
+    if (clientY < firstRect.top) {
+      return {
+        kind: 'before-section',
+        sectionIdx: Number(firstNode.dataset.sectionIndex) || 0,
+        sectionKey: firstNode.dataset.sectionKey || '',
+      };
+    }
+
+    const lastNode = sectionNodes[sectionNodes.length - 1];
+    const lastRect = lastNode.getBoundingClientRect();
+    if (clientY > lastRect.bottom) {
+      return {
+        kind: 'after-section',
+        sectionIdx: Number(lastNode.dataset.sectionIndex) || sectionNodes.length - 1,
+        sectionKey: lastNode.dataset.sectionKey || '',
+      };
+    }
+
+    for (const node of sectionNodes) {
+      const sectionIdx = Number(node.dataset.sectionIndex);
+      const sectionKey = node.dataset.sectionKey || '';
+      const sectionKind = node.dataset.sectionKind;
+      const groupName = node.dataset.groupName || '';
+      const rect = node.getBoundingClientRect();
+
+      if (clientY < rect.top) {
+        return { kind: 'before-section', sectionIdx, sectionKey };
+      }
+
+      if (clientY >= rect.top && clientY <= rect.bottom) {
+        if (sectionKind !== 'group') {
+          const midY = rect.top + rect.height / 2;
+          return clientY < midY
+            ? { kind: 'before-section', sectionIdx, sectionKey }
+            : { kind: 'after-section', sectionIdx, sectionKey };
+        }
+
+        const childGoalNodes = Array.from(
+          node.querySelectorAll<HTMLElement>('[data-goal-id]'),
+        );
+
+        if (childGoalNodes.length === 0) {
+          // Collapsed folder: top/bottom edges drop outside, middle drops INTO folder
+          const edge = Math.min(12, Math.max(8, rect.height * 0.22));
+          if (clientY < rect.top + edge) {
+            return { kind: 'before-section', sectionIdx, sectionKey };
+          }
+          if (clientY > rect.bottom - edge) {
+            return { kind: 'after-section', sectionIdx, sectionKey };
+          }
+          return {
+            kind: 'into-folder',
+            sectionIdx,
+            sectionKey,
+            groupName,
+            position: 'end',
+          };
+        }
+
+        // Expanded folder: outer top/bottom edges escape outside folder,
+        // header drops into top of folder, children drop before/after specific items
+        if (clientY < rect.top + 10) {
+          return { kind: 'before-section', sectionIdx, sectionKey };
+        }
+        if (clientY > rect.bottom - 10) {
+          return { kind: 'after-section', sectionIdx, sectionKey };
+        }
+
+        const headerEl = node.querySelector<HTMLElement>('[data-folder-header]');
+        if (headerEl && clientY <= headerEl.getBoundingClientRect().bottom) {
+          return {
+            kind: 'into-folder',
+            sectionIdx,
+            sectionKey,
+            groupName,
+            position: 'start',
+          };
+        }
+
+        for (const childNode of childGoalNodes) {
+          const childGoalId = childNode.dataset.goalId || '';
+          const cRect = childNode.getBoundingClientRect();
+          if (clientY < cRect.top + cRect.height / 2) {
+            return {
+              kind: 'in-folder-before',
+              sectionIdx,
+              sectionKey,
+              groupName,
+              goalId: childGoalId,
+            };
+          }
+        }
+
+        const lastChildId =
+          childGoalNodes[childGoalNodes.length - 1]?.dataset.goalId || '';
+        return {
+          kind: 'in-folder-after',
+          sectionIdx,
+          sectionKey,
+          groupName,
+          goalId: lastChildId,
+        };
+      }
+    }
+
+    return {
+      kind: 'after-section',
+      sectionIdx: Number(lastNode.dataset.sectionIndex) || sectionNodes.length - 1,
+      sectionKey: lastNode.dataset.sectionKey || '',
+    };
+  };
+
+  const computeSectionDropTarget = (clientY: number): SectionDropTarget | null => {
+    const listEl = goalListRef.current;
+    if (!listEl) return null;
+
+    const sectionNodes = Array.from(
+      listEl.querySelectorAll<HTMLElement>(':scope > [data-section-index]'),
+    );
+    if (sectionNodes.length < 2) return null;
+
+    for (const node of sectionNodes) {
+      const sectionIdx = Number(node.dataset.sectionIndex);
+      if (Number.isNaN(sectionIdx)) continue;
+      const rect = node.getBoundingClientRect();
+      if (clientY < rect.top + rect.height / 2) {
+        return { kind: 'before-section', sectionIdx };
+      }
+    }
+
+    const lastIdx = Number(sectionNodes[sectionNodes.length - 1].dataset.sectionIndex);
+    return { kind: 'after-section', sectionIdx: lastIdx };
+  };
+
+  const commitGoalDrop = (drag: ActiveDragState) => {
+    const drop = drag.goalDrop;
+    const goalId = drag.goalId;
+    if (!drop || !goalId) return;
+
+    if (
+      (drop.kind === 'in-folder-before' || drop.kind === 'in-folder-after') &&
+      drop.goalId === goalId
+    ) {
+      return;
+    }
+    if (
+      (drop.kind === 'before-section' || drop.kind === 'after-section') &&
+      drop.sectionKey === `item:${goalId}`
+    ) {
+      return;
+    }
+
+    type WorkingSection = {
+      kind: 'group' | 'ungrouped';
+      key: string;
+      groupName?: string;
+      ids: string[];
+    };
+
+    const working: WorkingSection[] = sectionsRef.current.map((s) => ({
+      kind: s.kind,
+      key: s.key,
+      groupName: s.kind === 'group' ? s.groupName : undefined,
+      ids: s.items.map((i) => i.goal.id),
+    }));
+
+    const cleaned: WorkingSection[] = [];
+    let anchorFallbackIdx = 0;
+    for (const sec of working) {
+      const filteredIds = sec.ids.filter((id) => id !== goalId);
+      if (sec.key === drop.sectionKey) {
+        anchorFallbackIdx = cleaned.length;
+      }
+      if (filteredIds.length > 0) {
+        cleaned.push({ ...sec, ids: filteredIds });
+      }
+    }
+
+    let nextGroup: string | undefined;
+
+    if (drop.kind === 'into-folder') {
+      nextGroup = drop.groupName;
+      const targetSec = cleaned.find(
+        (s) =>
+          s.kind === 'group' &&
+          s.groupName?.toLowerCase() === drop.groupName.toLowerCase(),
+      );
+      if (targetSec) {
+        if (drop.position === 'start') {
+          targetSec.ids.unshift(goalId);
+        } else {
+          targetSec.ids.push(goalId);
+        }
+      } else {
+        cleaned.splice(anchorFallbackIdx, 0, {
+          kind: 'group',
+          key: drop.sectionKey,
+          groupName: drop.groupName,
+          ids: [goalId],
+        });
+      }
+    } else if (drop.kind === 'in-folder-before' || drop.kind === 'in-folder-after') {
+      nextGroup = drop.groupName;
+      const targetSec = cleaned.find(
+        (s) =>
+          s.kind === 'group' &&
+          s.groupName?.toLowerCase() === drop.groupName.toLowerCase(),
+      );
+      if (targetSec) {
+        const anchorIdx = targetSec.ids.indexOf(drop.goalId);
+        if (anchorIdx === -1) {
+          targetSec.ids.push(goalId);
+        } else {
+          targetSec.ids.splice(
+            drop.kind === 'in-folder-before' ? anchorIdx : anchorIdx + 1,
+            0,
+            goalId,
+          );
+        }
+      } else {
+        cleaned.splice(anchorFallbackIdx, 0, {
+          kind: 'group',
+          key: drop.sectionKey,
+          groupName: drop.groupName,
+          ids: [goalId],
+        });
+      }
+    } else {
+      nextGroup = undefined;
+      const anchorIdx = cleaned.findIndex((s) => s.key === drop.sectionKey);
+      const insertAt =
+        anchorIdx === -1
+          ? anchorFallbackIdx
+          : drop.kind === 'before-section'
+          ? anchorIdx
+          : anchorIdx + 1;
+      cleaned.splice(insertAt, 0, {
+        kind: 'ungrouped',
+        key: `item:${goalId}`,
+        ids: [goalId],
+      });
+    }
+
+    const orderedIds = cleaned.flatMap((s) => s.ids);
+    onMoveDayGoal(selectedDate, goalId, orderedIds, nextGroup);
+  };
+
+  const commitSectionDrop = (drag: ActiveDragState) => {
+    const drop = drag.sectionDrop;
+    const fromIdx = drag.sourceSectionIdx;
+    if (!drop || fromIdx === undefined) return;
+
+    const current = sectionsRef.current;
+    if (fromIdx < 0 || fromIdx >= current.length) return;
+
+    const rawInsert =
+      drop.kind === 'before-section' ? drop.sectionIdx : drop.sectionIdx + 1;
+    if (rawInsert === fromIdx || rawInsert === fromIdx + 1) return;
+
+    const nextSections = [...current];
+    const [moved] = nextSections.splice(fromIdx, 1);
+    const adjustedInsert = rawInsert > fromIdx ? rawInsert - 1 : rawInsert;
+    nextSections.splice(adjustedInsert, 0, moved);
+    const orderedIds = nextSections.flatMap((s) => s.items.map((i) => i.goal.id));
+    onReorderDayGoalsByIds(selectedDate, orderedIds);
+  };
+
+  useEffect(() => {
+    if (!activeDrag) return;
+
+    let rafId: number | null = null;
+    const scrollStep = () => {
+      const cur = activeDragRef.current;
+      if (!cur) return;
+      const edgeZone = 72;
+      const vh = window.innerHeight;
+      let dy = 0;
+      if (cur.clientY < edgeZone) {
+        dy = -Math.ceil(((edgeZone - cur.clientY) / edgeZone) * 10);
+      } else if (cur.clientY > vh - edgeZone) {
+        dy = Math.ceil(((cur.clientY - (vh - edgeZone)) / edgeZone) * 10);
+      }
+      if (dy !== 0) {
+        window.scrollBy(0, dy);
+        const updated: ActiveDragState =
+          cur.kind === 'goal'
+            ? { ...cur, goalDrop: computeGoalDropTarget(cur.clientY) }
+            : { ...cur, sectionDrop: computeSectionDropTarget(cur.clientY) };
+        activeDragRef.current = updated;
+        setActiveDrag(updated);
+      }
+      rafId = window.requestAnimationFrame(scrollStep);
+    };
+    rafId = window.requestAnimationFrame(scrollStep);
+
+    const handleWindowMove = (e: PointerEvent) => {
+      const cur = activeDragRef.current;
+      if (!cur || e.pointerId !== cur.pointerId) return;
+      e.preventDefault();
+      const updated: ActiveDragState =
+        cur.kind === 'goal'
+          ? {
+              ...cur,
+              clientX: e.clientX,
+              clientY: e.clientY,
+              goalDrop: computeGoalDropTarget(e.clientY),
+            }
+          : {
+              ...cur,
+              clientX: e.clientX,
+              clientY: e.clientY,
+              sectionDrop: computeSectionDropTarget(e.clientY),
+            };
+      activeDragRef.current = updated;
+      setActiveDrag(updated);
+    };
+
+    const handleWindowEnd = (e: PointerEvent) => {
+      const cur = activeDragRef.current;
+      if (!cur || e.pointerId !== cur.pointerId) return;
+      activeDragRef.current = null;
+      setActiveDrag(null);
+      if (e.type === 'pointerup') {
+        if (cur.kind === 'goal') {
+          commitGoalDrop(cur);
+        } else {
+          commitSectionDrop(cur);
+        }
+      }
+    };
+
+    window.addEventListener('pointermove', handleWindowMove, { passive: false });
+    window.addEventListener('pointerup', handleWindowEnd);
+    window.addEventListener('pointercancel', handleWindowEnd);
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('pointermove', handleWindowMove);
+      window.removeEventListener('pointerup', handleWindowEnd);
+      window.removeEventListener('pointercancel', handleWindowEnd);
+    };
+  }, [Boolean(activeDrag)]);
+
   const handleGoalDragStart = (
     e: React.PointerEvent<HTMLButtonElement>,
-    goalId: string,
-    index: number,
+    goal: DayGoalItem,
   ) => {
     if (goalsForDay.length < 2) return;
     e.preventDefault();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-    draggingIndexRef.current = index;
-    setDraggingGoalId(goalId);
-  };
-
-  const handleGoalDragMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const fromIdx = draggingIndexRef.current;
-    const listEl = goalListRef.current;
-    if (fromIdx === null || !listEl) return;
-
-    const itemNodes = Array.from(
-      listEl.querySelectorAll<HTMLElement>('[data-goal-index]'),
-    );
-    if (itemNodes.length < 2) return;
-
-    let targetIdx = fromIdx;
-    for (const node of itemNodes) {
-      const nodeIdx = Number(node.dataset.goalIndex);
-      if (Number.isNaN(nodeIdx)) continue;
-      const rect = node.getBoundingClientRect();
-      const midY = rect.top + rect.height / 2;
-      if (nodeIdx < fromIdx && e.clientY < midY) {
-        targetIdx = nodeIdx;
-        break;
-      }
-      if (nodeIdx > fromIdx && e.clientY > midY) {
-        targetIdx = nodeIdx;
-      }
-    }
-
-    if (targetIdx !== fromIdx) {
-      draggingIndexRef.current = targetIdx;
-      onReorderDayGoals(selectedDate, fromIdx, targetIdx);
-    }
-  };
-
-  const handleGoalDragEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (draggingIndexRef.current === null) return;
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      /* ignore */
-    }
-    draggingIndexRef.current = null;
-    setDraggingGoalId(null);
+    e.stopPropagation();
+    const cardEl = e.currentTarget.closest<HTMLElement>('.tt-goal-item');
+    const width = cardEl ? cardEl.getBoundingClientRect().width : 300;
+    const nextDrag: ActiveDragState = {
+      kind: 'goal',
+      pointerId: e.pointerId,
+      goalId: goal.id,
+      sourceGroup: goal.group?.trim() || undefined,
+      label: goal.text,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      width,
+      goalDrop: computeGoalDropTarget(e.clientY),
+      sectionDrop: null,
+    };
+    activeDragRef.current = nextDrag;
+    setActiveDrag(nextDrag);
   };
 
   const handleSectionDragStart = (
     e: React.PointerEvent<HTMLButtonElement>,
     sectionKey: string,
+    groupName: string,
     sectionIdx: number,
+    accentColor: string,
   ) => {
     if (sections.length < 2) return;
     e.preventDefault();
     e.stopPropagation();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-    draggingSectionIndexRef.current = sectionIdx;
-    setDraggingSectionKey(sectionKey);
-  };
-
-  const handleSectionDragMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const fromIdx = draggingSectionIndexRef.current;
-    const listEl = goalListRef.current;
-    if (fromIdx === null || !listEl) return;
-
-    const sectionNodes = Array.from(
-      listEl.querySelectorAll<HTMLElement>(':scope > [data-section-index]'),
-    );
-    if (sectionNodes.length < 2) return;
-
-    let targetIdx = fromIdx;
-    for (const node of sectionNodes) {
-      const nodeIdx = Number(node.dataset.sectionIndex);
-      if (Number.isNaN(nodeIdx)) continue;
-      const rect = node.getBoundingClientRect();
-      const midY = rect.top + rect.height / 2;
-      if (nodeIdx < fromIdx && e.clientY < midY) {
-        targetIdx = nodeIdx;
-        break;
-      }
-      if (nodeIdx > fromIdx && e.clientY > midY) {
-        targetIdx = nodeIdx;
-      }
-    }
-
-    if (targetIdx !== fromIdx && targetIdx >= 0 && targetIdx < sections.length) {
-      const nextSections = [...sections];
-      const [moved] = nextSections.splice(fromIdx, 1);
-      nextSections.splice(targetIdx, 0, moved);
-      const orderedIds = nextSections.flatMap((s) => s.items.map((i) => i.goal.id));
-      draggingSectionIndexRef.current = targetIdx;
-      onReorderDayGoalsByIds(selectedDate, orderedIds);
-    }
-  };
-
-  const handleSectionDragEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (draggingSectionIndexRef.current === null) return;
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      /* ignore */
-    }
-    draggingSectionIndexRef.current = null;
-    setDraggingSectionKey(null);
+    const groupEl = e.currentTarget.closest<HTMLElement>('.tt-goal-group');
+    const width = groupEl ? groupEl.getBoundingClientRect().width : 300;
+    const nextDrag: ActiveDragState = {
+      kind: 'section',
+      pointerId: e.pointerId,
+      sectionKey,
+      sourceSectionIdx: sectionIdx,
+      label: groupName,
+      accentColor,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      width,
+      goalDrop: null,
+      sectionDrop: computeSectionDropTarget(e.clientY),
+    };
+    activeDragRef.current = nextDrag;
+    setActiveDrag(nextDrag);
   };
 
   const handlePolishNotes = async () => {
@@ -596,7 +939,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     }
   };
 
-  const renderGoalCard = (goal: DayGoalItem, idx: number) => {
+  const renderGoalCard = (goal: DayGoalItem, idx: number, inGroupName?: string) => {
     const badge = formatRecurrenceBadge(goal.recurrence);
     const isRepeatActive =
       Boolean(goal.recurrence && goal.recurrence.kind !== 'none') ||
@@ -606,28 +949,40 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     const isNotifyOpen = openNotifyGoalId === goal.id;
     const isNotifyActive = Boolean(goal.notifyAt) || isNotifyOpen;
     const isEditing = editingGoalId === goal.id;
-    const isDragging = draggingGoalId === goal.id;
+    const isDragging =
+      activeDrag?.kind === 'goal' && activeDrag.goalId === goal.id;
+    const goalDrop = activeDrag?.kind === 'goal' ? activeDrag.goalDrop : null;
+    const showLineBefore =
+      Boolean(inGroupName) &&
+      goalDrop?.kind === 'in-folder-before' &&
+      goalDrop.goalId === goal.id &&
+      activeDrag?.goalId !== goal.id;
+    const showLineAfter =
+      Boolean(inGroupName) &&
+      goalDrop?.kind === 'in-folder-after' &&
+      goalDrop.goalId === goal.id &&
+      activeDrag?.goalId !== goal.id;
 
     return (
       <div
         key={goal.id}
+        data-goal-id={goal.id}
         data-goal-index={idx}
         className={`tt-goal-item ${goal.done ? 'is-done' : ''} ${
-          isDragging ? 'is-dragging' : ''
+          isDragging ? 'is-drag-source' : ''
         }`}
       >
+        {showLineBefore && <div className="tt-drop-line is-top" aria-hidden="true" />}
+        {showLineAfter && <div className="tt-drop-line is-bottom" aria-hidden="true" />}
         <div className="tt-goal-row">
           {goalsForDay.length > 1 && (
             <button
               type="button"
               className="tt-goal-drag-handle"
-              aria-label="Drag to reorder goal"
-              onPointerDown={(e) => handleGoalDragStart(e, goal.id, idx)}
-              onPointerMove={handleGoalDragMove}
-              onPointerUp={handleGoalDragEnd}
-              onPointerCancel={handleGoalDragEnd}
+              aria-label="Drag to reorder or move goal"
+              onPointerDown={(e) => handleGoalDragStart(e, goal)}
             >
-              <GripVertical size={15} />
+              <GripVertical size={16} />
             </button>
           )}
           <button
@@ -1006,13 +1361,55 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
               <strong>Add Goal</strong> directly.
             </div>
           ) : (
-            <div className="tt-goals-list" ref={goalListRef}>
+            <div
+              className={`tt-goals-list ${activeDrag ? 'is-dragging-active' : ''}`}
+              ref={goalListRef}
+            >
               {sections.map((section, sectionIdx) => {
+                const goalDrop =
+                  activeDrag?.kind === 'goal' ? activeDrag.goalDrop : null;
+                const sectionDrop =
+                  activeDrag?.kind === 'section' ? activeDrag.sectionDrop : null;
+
+                const showSectionLineBefore =
+                  (goalDrop?.kind === 'before-section' &&
+                    goalDrop.sectionKey === section.key &&
+                    !(
+                      section.kind === 'ungrouped' &&
+                      section.items[0]?.goal.id === activeDrag?.goalId
+                    )) ||
+                  (sectionDrop?.kind === 'before-section' &&
+                    sectionDrop.sectionIdx === sectionIdx &&
+                    activeDrag?.sourceSectionIdx !== sectionIdx);
+
+                const showSectionLineAfter =
+                  (goalDrop?.kind === 'after-section' &&
+                    goalDrop.sectionKey === section.key &&
+                    !(
+                      section.kind === 'ungrouped' &&
+                      section.items[0]?.goal.id === activeDrag?.goalId
+                    )) ||
+                  (sectionDrop?.kind === 'after-section' &&
+                    sectionDrop.sectionIdx === sectionIdx &&
+                    activeDrag?.sourceSectionIdx !== sectionIdx);
+
                 if (section.kind === 'ungrouped') {
                   const entry = section.items[0];
                   return (
-                    <div key={section.key} data-section-index={sectionIdx}>
+                    <div
+                      key={section.key}
+                      data-section-index={sectionIdx}
+                      data-section-key={section.key}
+                      data-section-kind="ungrouped"
+                      className="tt-section-slot"
+                    >
+                      {showSectionLineBefore && (
+                        <div className="tt-drop-line is-top" aria-hidden="true" />
+                      )}
                       {renderGoalCard(entry.goal, entry.flatIdx)}
+                      {showSectionLineAfter && (
+                        <div className="tt-drop-line is-bottom" aria-hidden="true" />
+                      )}
                     </div>
                   );
                 }
@@ -1030,20 +1427,42 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                 const isGroupCollapsed =
                   !hasActiveGoalWork &&
                   !expandedGroups.has(`${selectedDate}::${section.key}`);
-                const isSectionDragging = draggingSectionKey === section.key;
+                const isSectionDragging =
+                  activeDrag?.kind === 'section' &&
+                  activeDrag.sectionKey === section.key;
+                const isFolderDropTarget =
+                  goalDrop?.kind === 'into-folder' &&
+                  goalDrop.sectionKey === section.key;
+                const isFolderChildDropTarget =
+                  (goalDrop?.kind === 'in-folder-before' ||
+                    goalDrop?.kind === 'in-folder-after') &&
+                  goalDrop.sectionKey === section.key;
 
                 return (
                   <div
                     key={section.key}
                     data-section-index={sectionIdx}
-                    className={`tt-goal-group ${isSectionDragging ? 'is-dragging' : ''}`}
+                    data-section-key={section.key}
+                    data-section-kind="group"
+                    data-group-name={section.groupName}
+                    className={`tt-goal-group ${
+                      isSectionDragging ? 'is-drag-source' : ''
+                    } ${isFolderDropTarget ? 'is-drop-target' : ''} ${
+                      isFolderChildDropTarget ? 'is-drop-child-target' : ''
+                    }`}
                     style={{
                       backgroundColor: theme.bg,
-                      borderColor: theme.border,
+                      borderColor: isFolderDropTarget ? theme.accent : theme.border,
                       borderLeftColor: theme.accent,
                     }}
                   >
-                    <div className="tt-goal-group-head">
+                    {showSectionLineBefore && (
+                      <div className="tt-drop-line is-top" aria-hidden="true" />
+                    )}
+                    {showSectionLineAfter && (
+                      <div className="tt-drop-line is-bottom" aria-hidden="true" />
+                    )}
+                    <div className="tt-goal-group-head" data-folder-header="true">
                       {isRenaming ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
                           <div className="tt-goal-group-rename-row">
@@ -1118,13 +1537,16 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                               style={{ color: theme.title }}
                               aria-label={`Drag to reorder ${section.groupName}`}
                               onPointerDown={(e) =>
-                                handleSectionDragStart(e, section.key, sectionIdx)
+                                handleSectionDragStart(
+                                  e,
+                                  section.key,
+                                  section.groupName,
+                                  sectionIdx,
+                                  theme.accent,
+                                )
                               }
-                              onPointerMove={handleSectionDragMove}
-                              onPointerUp={handleSectionDragEnd}
-                              onPointerCancel={handleSectionDragEnd}
                             >
-                              <GripVertical size={15} />
+                              <GripVertical size={16} />
                             </button>
                           )}
                           <button
@@ -1166,7 +1588,7 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                     {!isGroupCollapsed && (
                       <div className="tt-goal-group-items">
                         {section.items.map(({ goal, flatIdx }) =>
-                          renderGoalCard(goal, flatIdx),
+                          renderGoalCard(goal, flatIdx, section.groupName),
                         )}
                       </div>
                     )}
@@ -1236,6 +1658,51 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
           )}
         </div>
       </section>
+
+      {activeDrag && (() => {
+        let hintText: string | null = null;
+        let hintColor: string | undefined;
+        if (activeDrag.kind === 'goal' && activeDrag.goalDrop) {
+          const d = activeDrag.goalDrop;
+          if (
+            d.kind === 'into-folder' ||
+            d.kind === 'in-folder-before' ||
+            d.kind === 'in-folder-after'
+          ) {
+            const isDifferentFolder =
+              (activeDrag.sourceGroup || '').toLowerCase() !==
+              d.groupName.toLowerCase();
+            if (isDifferentFolder) {
+              hintText = `Drop into ${d.groupName}`;
+              hintColor = getDarkGroupTheme(d.groupName, goalGroupColors).title;
+            }
+          } else if (activeDrag.sourceGroup) {
+            hintText = 'Move outside folder';
+            hintColor = '#fbbf24';
+          }
+        }
+        return (
+          <div
+            className="tt-drag-ghost"
+            aria-hidden="true"
+            style={{
+              width: `${Math.min(activeDrag.width, window.innerWidth - 28)}px`,
+              transform: `translate3d(0, ${Math.round(activeDrag.clientY - 24)}px, 0)`,
+              borderLeftColor: activeDrag.accentColor || '#f59e0b',
+            }}
+          >
+            <div className="tt-drag-ghost-label">{activeDrag.label}</div>
+            {hintText && (
+              <span
+                className="tt-drag-ghost-badge"
+                style={hintColor ? { color: hintColor } : undefined}
+              >
+                {hintText}
+              </span>
+            )}
+          </div>
+        );
+      })()}
 
       {composerMode === 'draft' && (
         <div

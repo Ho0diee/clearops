@@ -212,6 +212,163 @@ html.is-kb-open .tt-main {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tt-timer-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tt-adjust-trigger {
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.tt-adjust-trigger:hover,
+.tt-adjust-trigger.is-open {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--ink);
+}
+
+.tt-timer-card.is-negative .tt-adjust-trigger:hover,
+.tt-timer-card.is-negative .tt-adjust-trigger.is-open {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: var(--red-border);
+  color: var(--red);
+}
+
+.tt-time-adjust-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.tt-timer-card.is-negative .tt-time-adjust-panel {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: var(--red-border);
+}
+
+.tt-time-adjust-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tt-time-adjust-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.tt-time-adjust-delta {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.tt-timer-card.is-negative .tt-time-adjust-delta {
+  color: var(--red);
+}
+
+.tt-time-adjust-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tt-time-input {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  padding: 9px 10px;
+  min-height: 42px;
+}
+
+.tt-nudge-chips {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tt-nudge-chip {
+  padding: 7px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tt-nudge-chip:active:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: #93c5fd;
+  color: var(--accent);
+}
+
+.tt-nudge-chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.tt-time-adjust-link-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.tt-time-adjust-link-row input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  margin: 2px 0 0;
+  accent-color: var(--ink);
+  flex-shrink: 0;
+}
+
+.tt-time-adjust-link-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tt-time-adjust-link-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.tt-time-adjust-link-meta {
+  font-size: 12px;
+  color: var(--ink-muted);
+  word-break: break-word;
+}
+
+.tt-time-adjust-error {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--red);
 }
 
 .tt-status-pill {
@@ -651,6 +808,19 @@ html.is-kb-open .tt-main {
   gap: 8px;
 }
 
+.tt-edit-time-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tt-edit-time-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
 .tt-select-sm {
   padding: 9px 10px;
 }
@@ -684,6 +854,11 @@ html.is-kb-open .tt-main {
   background: var(--ink);
   border-color: var(--ink);
   color: #ffffff;
+}
+
+.tt-btn-save:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .tt-btn-ghost {
@@ -1154,7 +1329,17 @@ html.is-dark-screen .tt-tab-count {
   gap: 8px;
 }
 
+.tt-goals-list.is-dragging-active {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tt-section-slot {
+  position: relative;
+}
+
 .tt-goal-item {
+  position: relative;
   border: 1px solid #27272a;
   background: #1c1c20;
   border-radius: 11px;
@@ -1162,20 +1347,17 @@ html.is-dark-screen .tt-tab-count {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: transform 120ms ease, border-color 120ms ease, background-color 120ms ease;
+  transition: opacity 120ms ease, border-color 120ms ease, background-color 120ms ease;
 }
 
 .tt-goal-item.is-done {
   opacity: 0.65;
 }
 
-.tt-goal-item.is-dragging {
+.tt-goal-item.is-drag-source {
+  opacity: 0.35;
+  border-style: dashed;
   border-color: #f59e0b;
-  background: #242429;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
-  transform: scale(1.01);
-  position: relative;
-  z-index: 2;
 }
 
 .tt-goal-row {
@@ -1189,14 +1371,17 @@ html.is-dark-screen .tt-tab-count {
   cursor: grab;
   border: none;
   background: transparent;
-  color: #52525b;
-  padding: 4px 2px;
-  margin-left: -4px;
+  color: #71717a;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px;
+  margin: -3px -2px -3px -6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .tt-goal-drag-handle:active {
@@ -1914,6 +2099,7 @@ html.is-dark-screen .tt-tab-count {
 
 /* Day Goal Groups */
 .tt-goal-group {
+  position: relative;
   border-width: 1px 1px 1px 3px;
   border-style: solid;
   border-color: #2e2e36;
@@ -1923,14 +2109,89 @@ html.is-dark-screen .tt-tab-count {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  transition: transform 120ms ease, box-shadow 120ms ease;
+  transition: opacity 120ms ease, transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
 }
 
-.tt-goal-group.is-dragging {
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
-  transform: scale(1.01);
-  position: relative;
-  z-index: 3;
+.tt-goal-group.is-drag-source {
+  opacity: 0.35;
+  border-style: dashed;
+}
+
+.tt-goal-group.is-drop-target {
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.45), 0 6px 20px rgba(0, 0, 0, 0.4);
+  transform: scale(1.012);
+}
+
+.tt-goal-group.is-drop-child-target {
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.3);
+}
+
+.tt-drop-line {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 3px;
+  border-radius: 999px;
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.65);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.tt-drop-line::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fbbf24;
+}
+
+.tt-drop-line.is-top {
+  top: -5px;
+}
+
+.tt-drop-line.is-bottom {
+  bottom: -5px;
+}
+
+.tt-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  margin-left: 0;
+  translate: -50% 0;
+  z-index: 80;
+  pointer-events: none;
+  background: rgba(28, 28, 34, 0.96);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  border-left-width: 3px;
+  border-radius: 12px;
+  padding: 10px 12px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tt-drag-ghost-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #f4f4f5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tt-drag-ghost-badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #fbbf24;
 }
 
 .tt-goal-group-head {
@@ -1946,14 +2207,17 @@ html.is-dark-screen .tt-tab-count {
   cursor: grab;
   border: none;
   background: transparent;
-  padding: 4px 2px;
-  margin-left: -4px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px;
+  margin: -3px -2px -3px -6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  opacity: 0.65;
+  opacity: 0.75;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .tt-group-drag-handle:active {

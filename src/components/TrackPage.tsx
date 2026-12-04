@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Square } from 'lucide-react';
+import { Check, Clock, Pencil, Play, Square, X } from 'lucide-react';
 import type { ActiveSession, TimeEntry } from '../types/tracker';
 import { findTaskUmbrellaSuggestions } from '../utils/taskSuggestions';
 import {
   formatCleanDate,
   formatHms,
+  formatShortTime,
+  formatTimeInputValue,
   get6AmMsForDate,
   getLocalDateIso,
+  parseTimeInputNearMs,
 } from '../utils/time';
 
 interface TrackPageProps {
@@ -17,7 +20,10 @@ interface TrackPageProps {
   onStop: () => void;
   onUpdateActiveFields: (patch: { category?: string; task?: string; notes?: string }) => void;
   onResetToIdle: () => void;
+  onAdjustActiveBoundary: (newBoundaryMs: number, adjustPreviousEntryId?: string | null) => void;
 }
+
+const NUDGE_MINUTES = [-30, -15, -10, -5, 5] as const;
 
 export const TrackPage: React.FC<TrackPageProps> = ({
   active,
@@ -27,11 +33,15 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   onStop,
   onUpdateActiveFields,
   onResetToIdle,
+  onAdjustActiveBoundary,
 }) => {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [idleCategory, setIdleCategory] = useState<string>(categories[0] || 'Self Inprovement');
   const [idleTask, setIdleTask] = useState<string>('');
   const [idleNotes, setIdleNotes] = useState<string>('');
+  const [isAdjustOpen, setIsAdjustOpen] = useState(false);
+  const [draftBoundaryMs, setDraftBoundaryMs] = useState<number>(0);
+  const [linkPrevious, setLinkPrevious] = useState(true);
   const taskInputRef = useRef<HTMLInputElement | null>(null);
   const formAnchorRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -127,6 +137,98 @@ export const TrackPage: React.FC<TrackPageProps> = ({
     () => findTaskUmbrellaSuggestions(currentTask, entries, 3),
     [currentTask, entries]
   );
+
+  const activeBoundaryMs =
+    active.mode === 'running'
+      ? active.startedAtMs
+      : active.mode === 'negative'
+      ? active.stoppedAtMs
+      : null;
+
+  const previousEntry = useMemo<TimeEntry | null>(() => {
+    if (activeBoundaryMs === null) return null;
+    let best: TimeEntry | null = null;
+    for (const entry of entries) {
+      if (entry.startMs >= activeBoundaryMs) continue;
+      if (activeBoundaryMs - entry.endMs > 12 * 60 * 60 * 1000) continue;
+      if (!best || entry.endMs > best.endMs) {
+        best = entry;
+      }
+    }
+    return best;
+  }, [activeBoundaryMs, entries]);
+
+  const isPreviousContiguous =
+    previousEntry !== null &&
+    activeBoundaryMs !== null &&
+    Math.abs(activeBoundaryMs - previousEntry.endMs) <= 2 * 60 * 1000;
+
+  useEffect(() => {
+    setIsAdjustOpen(false);
+  }, [active.mode]);
+
+  const openAdjustPanel = () => {
+    if (activeBoundaryMs === null) return;
+    if (isAdjustOpen) {
+      setIsAdjustOpen(false);
+      return;
+    }
+    setDraftBoundaryMs(activeBoundaryMs);
+    setLinkPrevious(isPreviousContiguous);
+    setIsAdjustOpen(true);
+  };
+
+  const applyDraftNudge = (deltaMinutes: number) => {
+    const nextMs = Math.min(draftBoundaryMs + deltaMinutes * 60 * 1000, nowMs);
+    setDraftBoundaryMs(nextMs);
+    if (previousEntry && nextMs < previousEntry.endMs) {
+      setLinkPrevious(true);
+    }
+  };
+
+  const handleDraftTimeInputChange = (hhmm: string) => {
+    if (!hhmm || activeBoundaryMs === null) return;
+    const parsed = parseTimeInputNearMs(hhmm, draftBoundaryMs || activeBoundaryMs, nowMs);
+    if (parsed === null) return;
+    setDraftBoundaryMs(parsed);
+    if (previousEntry && parsed < previousEntry.endMs) {
+      setLinkPrevious(true);
+    }
+  };
+
+  const adjustError = useMemo<string | null>(() => {
+    if (!isAdjustOpen || activeBoundaryMs === null) return null;
+    if (draftBoundaryMs > nowMs + 30_000) {
+      return 'Cannot set a time in the future.';
+    }
+    if (linkPrevious && previousEntry && draftBoundaryMs <= previousEntry.startMs + 1000) {
+      return `Must be after previous task started (${formatShortTime(previousEntry.startMs)}).`;
+    }
+    return null;
+  }, [isAdjustOpen, activeBoundaryMs, draftBoundaryMs, nowMs, linkPrevious, previousEntry]);
+
+  const adjustDeltaLabel = useMemo(() => {
+    if (activeBoundaryMs === null) return '';
+    const diffMin = Math.round((draftBoundaryMs - activeBoundaryMs) / 60_000);
+    if (diffMin < 0) return `${Math.abs(diffMin)}m earlier`;
+    if (diffMin > 0) return `${diffMin}m later`;
+    return 'No change';
+  }, [activeBoundaryMs, draftBoundaryMs]);
+
+  const canApplyAdjust =
+    isAdjustOpen &&
+    activeBoundaryMs !== null &&
+    adjustError === null &&
+    Math.abs(draftBoundaryMs - activeBoundaryMs) >= 1000;
+
+  const handleApplyAdjust = () => {
+    if (!canApplyAdjust) return;
+    onAdjustActiveBoundary(
+      draftBoundaryMs,
+      linkPrevious && previousEntry ? previousEntry.id : null
+    );
+    setIsAdjustOpen(false);
+  };
 
   let taskClockText = '00:00:00';
   let statusText = 'Ready to start';
@@ -224,16 +326,38 @@ export const TrackPage: React.FC<TrackPageProps> = ({
             <span className="tt-status-dot" aria-hidden="true" />
             <span>{statusText}</span>
           </span>
-          {active.mode === 'negative' && (
-            <button
-              type="button"
-              className="tt-link-btn"
-              onClick={onResetToIdle}
-              title="End day / stop counting transition time"
-            >
-              Reset
-            </button>
-          )}
+          <div className="tt-timer-header-actions">
+            {activeBoundaryMs !== null && (
+              <button
+                type="button"
+                className={`tt-link-btn tt-adjust-trigger ${isAdjustOpen ? 'is-open' : ''}`}
+                onClick={openAdjustPanel}
+                aria-expanded={isAdjustOpen}
+                title={
+                  active.mode === 'running'
+                    ? 'Adjust when this task started'
+                    : 'Adjust when the previous task ended'
+                }
+              >
+                <Clock size={12} />
+                <span>
+                  {active.mode === 'running' ? 'Started' : 'Ended'}{' '}
+                  {formatShortTime(activeBoundaryMs)}
+                </span>
+                <Pencil size={11} />
+              </button>
+            )}
+            {active.mode === 'negative' && (
+              <button
+                type="button"
+                className="tt-link-btn"
+                onClick={onResetToIdle}
+                title="End day / stop counting transition time"
+              >
+                Reset
+              </button>
+            )}
+          </div>
         </div>
 
         <div
@@ -242,6 +366,96 @@ export const TrackPage: React.FC<TrackPageProps> = ({
         >
           {taskClockText}
         </div>
+
+        {isAdjustOpen && activeBoundaryMs !== null && (
+          <div className="tt-time-adjust-panel" role="region" aria-label="Adjust task transition time">
+            <div className="tt-time-adjust-head">
+              <span className="tt-time-adjust-title">
+                {active.mode === 'running' ? 'Adjust start time' : 'Adjust switch time'}
+              </span>
+              <span className="tt-time-adjust-delta">{adjustDeltaLabel}</span>
+            </div>
+
+            <div className="tt-time-adjust-controls">
+              <input
+                type="time"
+                className="tt-input tt-time-input"
+                value={formatTimeInputValue(draftBoundaryMs)}
+                onChange={(e) => handleDraftTimeInputChange(e.target.value)}
+                aria-label={
+                  active.mode === 'running' ? 'Current task start time' : 'Previous task end time'
+                }
+              />
+              <div className="tt-nudge-chips">
+                {NUDGE_MINUTES.map((mins) => {
+                  const candidate = draftBoundaryMs + mins * 60 * 1000;
+                  const disabled =
+                    (mins > 0 && draftBoundaryMs >= nowMs - 1000) ||
+                    (mins < 0 &&
+                      linkPrevious &&
+                      previousEntry !== null &&
+                      candidate <= previousEntry.startMs + 1000);
+                  return (
+                    <button
+                      key={mins}
+                      type="button"
+                      className="tt-nudge-chip"
+                      disabled={disabled}
+                      onClick={() => applyDraftNudge(mins)}
+                    >
+                      {mins > 0 ? `+${mins}m` : `${mins}m`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {previousEntry && (
+              <label className="tt-time-adjust-link-row">
+                <input
+                  type="checkbox"
+                  checked={linkPrevious}
+                  onChange={(e) => setLinkPrevious(e.target.checked)}
+                />
+                <span className="tt-time-adjust-link-text">
+                  <span className="tt-time-adjust-link-label">
+                    Also adjust previous task end
+                  </span>
+                  <span className="tt-time-adjust-link-meta">
+                    {previousEntry.task || previousEntry.category} ·{' '}
+                    {formatShortTime(previousEntry.startMs)} –{' '}
+                    {formatShortTime(previousEntry.endMs)}
+                    {linkPrevious && Math.abs(draftBoundaryMs - previousEntry.endMs) >= 1000
+                      ? ` → ${formatShortTime(draftBoundaryMs)}`
+                      : ''}
+                  </span>
+                </span>
+              </label>
+            )}
+
+            {adjustError && <div className="tt-time-adjust-error">{adjustError}</div>}
+
+            <div className="tt-edit-actions">
+              <button
+                type="button"
+                className="tt-btn-sm tt-btn-ghost"
+                onClick={() => setIsAdjustOpen(false)}
+              >
+                <X size={14} strokeWidth={2.5} />
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="tt-btn-sm tt-btn-save"
+                disabled={!canApplyAdjust}
+                onClick={handleApplyAdjust}
+              >
+                <Check size={14} strokeWidth={2.5} />
+                Apply
+              </button>
+            </div>
+          </div>
+        )}
 
         <button
           type="button"

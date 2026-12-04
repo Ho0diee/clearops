@@ -107,6 +107,7 @@ export const App: React.FC = () => {
     stopTimer,
     updateActiveFields,
     resetNegativeToIdle,
+    adjustActiveBoundary,
     updateEntry,
     deleteEntry,
     setMorningNote,
@@ -119,6 +120,7 @@ export const App: React.FC = () => {
     reorderDayGoals,
     reorderDayGoalsByIds,
     setDayGoalGroup,
+    moveDayGoal,
     renameDayGoalGroup,
     setDayGoalGroupColor,
     renameCategory,
@@ -150,6 +152,7 @@ export const App: React.FC = () => {
             onStop={stopTimer}
             onUpdateActiveFields={updateActiveFields}
             onResetToIdle={resetNegativeToIdle}
+            onAdjustActiveBoundary={adjustActiveBoundary}
           />
         ) : page === 'timeline' ? (
           <TimelinePage
@@ -177,6 +180,7 @@ export const App: React.FC = () => {
             onReorderDayGoals={reorderDayGoals}
             onReorderDayGoalsByIds={reorderDayGoalsByIds}
             onSetDayGoalGroup={setDayGoalGroup}
+            onMoveDayGoal={moveDayGoal}
             onRenameDayGoalGroup={renameDayGoalGroup}
             goalGroupColors={state.goalGroupColors}
             onSetDayGoalGroupColor={setDayGoalGroupColor}
