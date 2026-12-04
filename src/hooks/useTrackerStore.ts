@@ -132,7 +132,12 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
                 ? item.group.trim()
                 : undefined,
             seriesId: typeof item.seriesId === 'string' && item.seriesId ? item.seriesId : undefined,
-            recurrence: item.recurrence,
+            recurrence:
+              item.recurrence &&
+              item.recurrence.kind !== 'none' &&
+              item.recurrence.forever === undefined
+                ? { ...item.recurrence, forever: true }
+                : item.recurrence,
             notifyAt:
               typeof item.notifyAt === 'string' && /^\d{2}:\d{2}$/.test(item.notifyAt)
                 ? item.notifyAt

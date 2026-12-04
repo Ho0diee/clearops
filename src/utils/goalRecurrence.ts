@@ -287,7 +287,7 @@ export function materializeForeverSeriesIntoGoals(params: {
 
   for (const [seriesId, info] of seriesMeta.entries()) {
     const rec = info.latestItem.recurrence;
-    if (rec && rec.kind !== 'none' && rec.forever) {
+    if (rec && rec.kind !== 'none' && rec.forever !== false) {
       activeForeverSeries.push({
         seriesId,
         earliestDate: info.earliestDate,
@@ -338,7 +338,7 @@ export function materializeForeverSeriesIntoGoals(params: {
         done: false,
         ...(entry.template.group ? { group: entry.template.group } : {}),
         seriesId: entry.seriesId,
-        recurrence: rec,
+        recurrence: { ...rec, forever: true },
         ...(notifyAt
           ? {
               notifyAt,
