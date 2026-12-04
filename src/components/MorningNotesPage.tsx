@@ -21,6 +21,8 @@ import {
 import type {
   DayGoalItem,
   GoalRecurrence,
+  RoutineSchedule,
+  RoutineTemplate,
 } from '../types/tracker';
 import {
   addDaysIso,
@@ -48,6 +50,7 @@ interface MorningNotesPageProps {
   initialDate?: string;
   morningNotes: Record<string, string>;
   dayGoals: Record<string, DayGoalItem[]>;
+  routines: RoutineTemplate[];
   onChangeNote: (dateIso: string, text: string) => void;
   onAddDayGoals: (
     dateIso: string,
@@ -56,6 +59,17 @@ interface MorningNotesPageProps {
   onToggleDayGoal: (dateIso: string, goalId: string) => void;
   onUpdateDayGoalText: (dateIso: string, goalId: string, text: string) => void;
   onDeleteDayGoal: (dateIso: string, goalId: string) => void;
+  onUpsertRoutine: (input: {
+    id?: string;
+    name: string;
+    schedule: RoutineSchedule;
+    steps: Array<{ id?: string; text: string; notifyAt?: string }>;
+    enabled?: boolean;
+    linkExistingDateIso?: string;
+  }) => void;
+  onToggleRoutineEnabled: (routineId: string) => void;
+  onDeleteRoutine: (routineId: string) => void;
+  onEnsureRoutinesForDate: (dateIso: string) => void;
   onArchiveMissedDayGoal: (sourceDateIso: string, goalId: string) => void;
   onCarryForwardDayGoal: (
     sourceDateIso: string,
@@ -276,16 +290,46 @@ function getDarkGroupTheme(
   return DARK_GROUP_THEMES[hash % DARK_GROUP_THEMES.length];
 }
 
+function formatRoutineScheduleLabel(schedule: RoutineSchedule): string {
+  if (schedule.kind === 'daily') return 'Every day';
+  const names = [...schedule.days]
+    .sort((a, b) => a - b)
+    .map((d) => WEEKDAY_LABELS[d] ?? '')
+    .filter(Boolean);
+  return names.length > 0 ? names.join(', ') : 'Certain days';
+}
+
+interface RoutineDraftStep {
+  key: string;
+  id?: string;
+  text: string;
+  notifyAt: string;
+}
+
+interface RoutineDraft {
+  id?: string;
+  name: string;
+  scheduleKind: 'daily' | 'custom-days';
+  days: number[];
+  steps: RoutineDraftStep[];
+  linkExistingDateIso?: string;
+}
+
 export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   initialDay,
   initialDate,
   morningNotes,
   dayGoals,
+  routines,
   onChangeNote,
   onAddDayGoals,
   onToggleDayGoal,
   onUpdateDayGoalText,
   onDeleteDayGoal,
+  onUpsertRoutine,
+  onToggleRoutineEnabled,
+  onDeleteRoutine,
+  onEnsureRoutinesForDate,
   onArchiveMissedDayGoal,
   onCarryForwardDayGoal,
   onSetDayGoalRecurrence,
@@ -310,6 +354,8 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
 
   const [composerMode, setComposerMode] = useState<ComposerMode>('none');
   const [missedModalOpen, setMissedModalOpen] = useState(false);
+  const [routinesModalOpen, setRoutinesModalOpen] = useState(false);
+  const [routineDraft, setRoutineDraft] = useState<RoutineDraft | null>(null);
   const [newGoalInput, setNewGoalInput] = useState('');
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [editingGoalText, setEditingGoalText] = useState('');
@@ -357,6 +403,113 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       setSelectedDate(todayIso);
     }
   }, [initialDate, initialDay, todayIso]);
+
+  useEffect(() => {
+    onEnsureRoutinesForDate(selectedDate);
+  }, [selectedDate, onEnsureRoutinesForDate]);
+
+  const activeRoutineCount = useMemo(
+    () => routines.filter((r) => r.enabled).length,
+    [routines],
+  );
+
+  const openNewRoutineDraft = (prefill?: {
+    name?: string;
+    items?: DayGoalItem[];
+    linkDate?: string;
+  }) => {
+    const prefillSteps: RoutineDraftStep[] =
+      prefill?.items && prefill.items.length > 0
+        ? prefill.items.map((g, idx) => ({
+            key: `step_${Date.now()}_${idx}`,
+            text: g.text,
+            notifyAt: g.notifyAt || '',
+          }))
+        : [{ key: `step_${Date.now()}_0`, text: '', notifyAt: '' }];
+    setRoutineDraft({
+      name: prefill?.name || '',
+      scheduleKind: 'daily',
+      days: [1, 2, 3, 4, 5],
+      steps: prefillSteps,
+      linkExistingDateIso: prefill?.linkDate,
+    });
+    setRoutinesModalOpen(true);
+  };
+
+  const openEditRoutineDraft = (routine: RoutineTemplate) => {
+    setRoutineDraft({
+      id: routine.id,
+      name: routine.name,
+      scheduleKind: routine.schedule.kind,
+      days:
+        routine.schedule.kind === 'custom-days'
+          ? [...routine.schedule.days]
+          : [1, 2, 3, 4, 5],
+      steps: routine.steps.map((s, idx) => ({
+        key: `${s.id}_${idx}`,
+        id: s.id,
+        text: s.text,
+        notifyAt: s.notifyAt || '',
+      })),
+    });
+    setRoutinesModalOpen(true);
+  };
+
+  const handleOpenFolderAsRoutine = (groupName: string, items: IndexedGoal[]) => {
+    const existing = routines.find(
+      (r) => r.name.trim().toLowerCase() === groupName.trim().toLowerCase(),
+    );
+    if (existing) {
+      openEditRoutineDraft(existing);
+      return;
+    }
+    openNewRoutineDraft({
+      name: groupName,
+      items: items.map((i) => i.goal),
+      linkDate: selectedDate,
+    });
+  };
+
+  const handleToggleRoutineDraftDay = (dayIdx: number) => {
+    setRoutineDraft((prev) => {
+      if (!prev) return prev;
+      const nextDays = prev.days.includes(dayIdx)
+        ? prev.days.filter((d) => d !== dayIdx)
+        : [...prev.days, dayIdx].sort((a, b) => a - b);
+      return { ...prev, days: nextDays };
+    });
+  };
+
+  const handleSaveRoutineDraft = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!routineDraft) return;
+    const cleanName = routineDraft.name.trim();
+    const cleanedSteps = routineDraft.steps
+      .map((s) => ({
+        id: s.id,
+        text: s.text.trim(),
+        notifyAt: /^\d{2}:\d{2}$/.test(s.notifyAt.trim())
+          ? s.notifyAt.trim()
+          : undefined,
+      }))
+      .filter((s) => s.text.length > 0);
+    if (!cleanName || cleanedSteps.length === 0) return;
+    if (routineDraft.scheduleKind === 'custom-days' && routineDraft.days.length === 0) {
+      return;
+    }
+
+    onUpsertRoutine({
+      id: routineDraft.id,
+      name: cleanName,
+      schedule:
+        routineDraft.scheduleKind === 'daily'
+          ? { kind: 'daily' }
+          : { kind: 'custom-days', days: routineDraft.days },
+      steps: cleanedSteps,
+      linkExistingDateIso: routineDraft.linkExistingDateIso,
+    });
+    setRoutineDraft(null);
+  };
 
   const weekDates = useMemo(() => {
     const mondayIso = getMondayOfWeekIso(selectedDate);
@@ -1695,6 +1848,26 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                           </button>
                           <button
                             type="button"
+                            className={`tt-goal-icon-btn ${
+                              routines.some(
+                                (r) =>
+                                  r.enabled &&
+                                  r.name.trim().toLowerCase() ===
+                                    section.groupName.trim().toLowerCase(),
+                              )
+                                ? 'is-active'
+                                : ''
+                            }`}
+                            onClick={() =>
+                              handleOpenFolderAsRoutine(section.groupName, section.items)
+                            }
+                            aria-label={`Set ${section.groupName} as weekly routine`}
+                            title="Save or edit as ongoing routine"
+                          >
+                            <Repeat size={13} />
+                          </button>
+                          <button
+                            type="button"
                             className="tt-goal-icon-btn"
                             onClick={() => {
                               setRenamingGroupName(section.groupName);
@@ -1778,19 +1951,35 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                   <span>Add Goal</span>
                 </button>
               </div>
-              {dayDiff === 0 && (
+              <div className="tt-goals-secondary-row">
                 <button
                   type="button"
                   className="tt-goals-missed-btn"
-                  onClick={() => setMissedModalOpen(true)}
+                  onClick={() => {
+                    setRoutineDraft(null);
+                    setRoutinesModalOpen(true);
+                  }}
                 >
-                  <History size={14} />
-                  <span>View Unchecked Goals</span>
-                  {totalMissedCount > 0 && (
-                    <span className="tt-goals-missed-count">{totalMissedCount}</span>
+                  <Repeat size={14} />
+                  <span>Routines</span>
+                  {activeRoutineCount > 0 && (
+                    <span className="tt-goals-missed-count">{activeRoutineCount}</span>
                   )}
                 </button>
-              )}
+                {dayDiff === 0 && (
+                  <button
+                    type="button"
+                    className="tt-goals-missed-btn"
+                    onClick={() => setMissedModalOpen(true)}
+                  >
+                    <History size={14} />
+                    <span>View Unchecked Goals</span>
+                    {totalMissedCount > 0 && (
+                      <span className="tt-goals-missed-count">{totalMissedCount}</span>
+                    )}
+                  </button>
+                )}
+              </div>
             </>
           )}
         </div>
@@ -1840,6 +2029,344 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
           </div>
         );
       })()}
+
+      {routinesModalOpen && (
+        <div
+          className="tt-missed-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ongoing routines"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setRoutinesModalOpen(false);
+              setRoutineDraft(null);
+            }
+          }}
+        >
+          <div className="tt-missed-modal">
+            <div className="tt-missed-modal-head">
+              <div className="tt-missed-modal-title-wrap">
+                <h2 className="tt-missed-modal-title">
+                  {routineDraft
+                    ? routineDraft.id
+                      ? 'Edit Routine'
+                      : 'New Routine'
+                    : 'Ongoing Routines'}
+                </h2>
+                <span className="tt-missed-modal-sub">
+                  {routineDraft
+                    ? 'Auto-adds to future weeks on your chosen days'
+                    : 'Auto-populates future weeks without rebuilding'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="tt-goal-icon-btn"
+                onClick={() => {
+                  setRoutinesModalOpen(false);
+                  setRoutineDraft(null);
+                }}
+                aria-label="Close routines"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="tt-missed-modal-body">
+              {routineDraft ? (
+                <form className="tt-routine-form" onSubmit={handleSaveRoutineDraft}>
+                  <div className="tt-routine-field">
+                    <label className="tt-routine-label" htmlFor="tt-routine-name">
+                      Routine / Folder Name
+                    </label>
+                    <input
+                      id="tt-routine-name"
+                      type="text"
+                      className="tt-goal-add-input"
+                      value={routineDraft.name}
+                      autoFocus
+                      placeholder="e.g. Morning, Wind Down, Gym"
+                      onChange={(e) =>
+                        setRoutineDraft((prev) =>
+                          prev ? { ...prev, name: e.target.value } : prev,
+                        )
+                      }
+                    />
+                  </div>
+
+                  <div className="tt-routine-field">
+                    <span className="tt-routine-label">Repeat Schedule</span>
+                    <div className="tt-routine-schedule-toggle">
+                      <button
+                        type="button"
+                        className={`tt-goal-preset-btn ${
+                          routineDraft.scheduleKind === 'daily' ? 'is-selected' : ''
+                        }`}
+                        onClick={() =>
+                          setRoutineDraft((prev) =>
+                            prev ? { ...prev, scheduleKind: 'daily' } : prev,
+                          )
+                        }
+                      >
+                        Every day
+                      </button>
+                      <button
+                        type="button"
+                        className={`tt-goal-preset-btn ${
+                          routineDraft.scheduleKind === 'custom-days' ? 'is-selected' : ''
+                        }`}
+                        onClick={() =>
+                          setRoutineDraft((prev) =>
+                            prev ? { ...prev, scheduleKind: 'custom-days' } : prev,
+                          )
+                        }
+                      >
+                        Certain days
+                      </button>
+                    </div>
+
+                    {routineDraft.scheduleKind === 'custom-days' && (
+                      <div className="tt-routine-days-row">
+                        {WEEKDAY_SHORT.map((lbl, dIdx) => {
+                          const picked = routineDraft.days.includes(dIdx);
+                          return (
+                            <button
+                              key={dIdx}
+                              type="button"
+                              className={`tt-goal-day-pill ${picked ? 'is-picked' : ''}`}
+                              onClick={() => handleToggleRoutineDraftDay(dIdx)}
+                              aria-label={WEEKDAY_LABELS[dIdx]}
+                            >
+                              {lbl}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="tt-routine-field">
+                    <div className="tt-routine-steps-head">
+                      <span className="tt-routine-label">Goals in this routine</span>
+                      <button
+                        type="button"
+                        className="tt-routine-add-step-btn"
+                        onClick={() =>
+                          setRoutineDraft((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  steps: [
+                                    ...prev.steps,
+                                    {
+                                      key: `step_${Date.now()}_${prev.steps.length}`,
+                                      text: '',
+                                      notifyAt: '',
+                                    },
+                                  ],
+                                }
+                              : prev,
+                          )
+                        }
+                      >
+                        <Plus size={12} />
+                        <span>Add goal</span>
+                      </button>
+                    </div>
+
+                    <div className="tt-routine-steps-list">
+                      {routineDraft.steps.map((step, idx) => (
+                        <div key={step.key} className="tt-routine-step-row">
+                          <input
+                            type="text"
+                            className="tt-goal-add-input tt-routine-step-input"
+                            value={step.text}
+                            placeholder={`Goal ${idx + 1}...`}
+                            aria-label={`Routine goal ${idx + 1}`}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setRoutineDraft((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      steps: prev.steps.map((s) =>
+                                        s.key === step.key ? { ...s, text: val } : s,
+                                      ),
+                                    }
+                                  : prev,
+                              );
+                            }}
+                          />
+                          <input
+                            type="time"
+                            className="tt-goal-time-input tt-routine-step-time"
+                            value={step.notifyAt}
+                            aria-label={`Optional reminder time for goal ${idx + 1}`}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setRoutineDraft((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      steps: prev.steps.map((s) =>
+                                        s.key === step.key ? { ...s, notifyAt: val } : s,
+                                      ),
+                                    }
+                                  : prev,
+                              );
+                            }}
+                          />
+                          {routineDraft.steps.length > 1 && (
+                            <button
+                              type="button"
+                              className="tt-goal-icon-btn is-danger"
+                              aria-label="Remove goal"
+                              onClick={() =>
+                                setRoutineDraft((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        steps: prev.steps.filter(
+                                          (s) => s.key !== step.key,
+                                        ),
+                                      }
+                                    : prev,
+                                )
+                              }
+                            >
+                              <X size={15} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="tt-goal-composer-actions">
+                    <button
+                      type="button"
+                      className="tt-goal-cancel-btn"
+                      onClick={() => setRoutineDraft(null)}
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="submit"
+                      className="tt-polish-btn"
+                      disabled={
+                        !routineDraft.name.trim() ||
+                        !routineDraft.steps.some((s) => s.text.trim().length > 0) ||
+                        (routineDraft.scheduleKind === 'custom-days' &&
+                          routineDraft.days.length === 0)
+                      }
+                    >
+                      <Check size={14} strokeWidth={2.5} />
+                      <span>Save Routine</span>
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  {routines.length === 0 ? (
+                    <div className="tt-missed-empty">
+                      No ongoing routines yet. Create one below, or tap the{' '}
+                      <strong>repeat icon</strong> on any folder (like Morning) to save it
+                      for every week automatically.
+                    </div>
+                  ) : (
+                    <div className="tt-missed-date-items">
+                      {routines.map((routine) => {
+                        const rTheme = getDarkGroupTheme(routine.name, goalGroupColors);
+                        return (
+                          <div
+                            key={routine.id}
+                            className={`tt-missed-item tt-routine-card ${
+                              routine.enabled ? '' : 'is-paused'
+                            }`}
+                            style={{ borderLeftColor: rTheme.accent }}
+                          >
+                            <div className="tt-routine-card-top">
+                              <div className="tt-routine-card-title-wrap">
+                                <span
+                                  className="tt-routine-card-name"
+                                  style={{ color: rTheme.title }}
+                                >
+                                  {routine.name}
+                                </span>
+                                <div className="tt-missed-item-meta">
+                                  <span className="tt-missed-day-pill">
+                                    {formatRoutineScheduleLabel(routine.schedule)}
+                                  </span>
+                                  <span className="tt-routine-step-count">
+                                    {routine.steps.length}{' '}
+                                    {routine.steps.length === 1 ? 'goal' : 'goals'}
+                                  </span>
+                                  {!routine.enabled && (
+                                    <span className="tt-routine-paused-pill">Paused</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <ul className="tt-routine-preview-list">
+                              {routine.steps.map((s) => (
+                                <li key={s.id} className="tt-routine-preview-item">
+                                  <span>{s.text}</span>
+                                  {s.notifyAt && (
+                                    <span className="tt-routine-preview-time">
+                                      {formatHhMmTo12Hour(s.notifyAt)}
+                                    </span>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+
+                            <div className="tt-missed-item-actions">
+                              <button
+                                type="button"
+                                className="tt-missed-action-btn is-add"
+                                onClick={() => openEditRoutineDraft(routine)}
+                              >
+                                <Pencil size={13} />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="tt-missed-action-btn is-archive"
+                                onClick={() => onToggleRoutineEnabled(routine.id)}
+                              >
+                                <span>{routine.enabled ? 'Pause' : 'Resume'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="tt-missed-action-btn is-archive"
+                                onClick={() => onDeleteRoutine(routine.id)}
+                                aria-label={`Delete ${routine.name} routine`}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="tt-goals-action-btn is-draft"
+                    style={{ width: '100%' }}
+                    onClick={() => openNewRoutineDraft()}
+                  >
+                    <Plus size={15} />
+                    <span>New Routine</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {dayDiff === 0 && missedModalOpen && (
         <div
