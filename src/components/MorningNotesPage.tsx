@@ -19,6 +19,8 @@ import {
   X,
 } from 'lucide-react';
 import { AutoGrowInput } from './AutoGrowInput';
+import { ActionSheet } from './ActionSheet';
+import { useLongPress } from '../hooks/useLongPress';
 import type {
   DayGoalItem,
   GoalRecurrence,
@@ -345,6 +347,8 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [openGroupGoalId, setOpenGroupGoalId] = useState<string | null>(null);
   const [openNotifyGoalId, setOpenNotifyGoalId] = useState<string | null>(null);
   const [openMenuGoalId, setOpenMenuGoalId] = useState<string | null>(null);
+  const [folderSheet, setFolderSheet] = useState<{ name: string; accent: string } | null>(null);
+  const bindLongPress = useLongPress();
   const [notifyTimeDraft, setNotifyTimeDraft] = useState('09:00');
   const [pushStatus, setPushStatus] = useState<PushStatusInfo | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
@@ -1711,10 +1715,13 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                           )}
                           <button
                             type="button"
-                            className="tt-goal-group-toggle"
+                            className="tt-goal-group-toggle lp-target"
                             style={{ color: theme.title }}
                             onClick={() => toggleGroupCollapse(section.key)}
                             aria-expanded={!isGroupCollapsed}
+                            {...bindLongPress(() =>
+                              setFolderSheet({ name: section.groupName, accent: theme.accent }),
+                            )}
                           >
                             {isGroupCollapsed ? (
                               <ChevronDown size={14} />
@@ -1730,17 +1737,6 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                             <span className="tt-goal-group-count">
                               {groupDone}/{section.items.length}
                             </span>
-                          </button>
-                          <button
-                            type="button"
-                            className="tt-goal-icon-btn"
-                            onClick={() => {
-                              setRenamingGroupName(section.groupName);
-                              setRenamingGroupDraft(section.groupName);
-                            }}
-                            aria-label={`Rename group ${section.groupName}`}
-                          >
-                            <Pencil size={13} />
                           </button>
                         </>
                       )}
@@ -1884,6 +1880,25 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
           </div>
         );
       })()}
+
+      {folderSheet && (
+        <ActionSheet
+          title={folderSheet.name}
+          subtitle="Folder"
+          accentColor={folderSheet.accent}
+          actions={[
+            {
+              label: 'Rename & color',
+              icon: <Pencil size={18} />,
+              onSelect: () => {
+                setRenamingGroupName(folderSheet.name);
+                setRenamingGroupDraft(folderSheet.name);
+              },
+            },
+          ]}
+          onClose={() => setFolderSheet(null)}
+        />
+      )}
 
       {dayDiff === 0 && missedModalOpen && (
         <div

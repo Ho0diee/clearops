@@ -13,6 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import { AutoGrowInput } from './AutoGrowInput';
+import { ActionSheet } from './ActionSheet';
+import { useLongPress } from '../hooks/useLongPress';
 import { DayTimelineSheet, type DayTimelineItem } from './DayTimelineSheet';
 import { ActiveSession, TimeEntry } from '../types/tracker';
 import {
@@ -135,6 +137,13 @@ export function TimelinePage({
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateIso());
   const [viewMode, setViewMode] = useState<DayLogViewMode>(() => loadStoredViewMode());
   const [dayViewOpen, setDayViewOpen] = useState(false);
+  const [actionSheet, setActionSheet] = useState<
+    | { kind: 'category'; category: string; accent: string }
+    | { kind: 'subcategory'; category: string; taskLabel: string; accent: string }
+    | { kind: 'entry'; entry: TimeEntry; accent: string }
+    | null
+  >(null);
+  const bindLongPress = useLongPress();
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() =>
     loadStoredSet(TL_COLLAPSED_IDS_KEY),
@@ -840,35 +849,13 @@ export function TimelinePage({
           </div>
         </button>
 
-        <div className="tt-log-view-switcher" role="tablist" aria-label="Day log view mode">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'by-time'}
-            className={`tt-log-view-btn ${viewMode === 'by-time' ? 'is-active' : ''}`}
-            onClick={() => setViewMode('by-time')}
-          >
-            <List size={15} />
-            By time
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'by-category'}
-            className={`tt-log-view-btn ${viewMode === 'by-category' ? 'is-active' : ''}`}
-            onClick={() => setViewMode('by-category')}
-          >
-            <Layers size={15} />
-            By category
-          </button>
-        </div>
       </section>
 
       {!hasAnyContent ? (
         <div className="tt-card tt-empty-day">
           No entries on {formatShortDateHeader(selectedDate)}.
         </div>
-      ) : viewMode === 'by-category' ? (
+      ) : (
         <section className="tt-timeline-list">
           {categoryGroups.map((group) => {
             const catColor = getCategoryColor(group.category, categoryColors);
@@ -955,9 +942,16 @@ export function TimelinePage({
                     <div className="tt-cat-accordion-top">
                       <button
                         type="button"
-                        className="tt-cat-header-main"
+                        className="tt-cat-header-main lp-target"
                         onClick={() => toggleCategoryExpand(group.category)}
                         aria-expanded={isExpanded}
+                        {...bindLongPress(() =>
+                          setActionSheet({
+                            kind: 'category',
+                            category: group.category,
+                            accent: catColor.accent,
+                          }),
+                        )}
                       >
                         <div className="tt-cat-accordion-left">
                           <span className="tt-cat-group-name">{group.category}</span>
@@ -971,17 +965,6 @@ export function TimelinePage({
                           </span>
                           {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                         </div>
-                      </button>
-                      <button
-                        type="button"
-                        className="tt-cat-head-edit-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          startRenameCategory(group.category);
-                        }}
-                        aria-label={`Rename ${group.category}`}
-                      >
-                        <Pencil size={13} />
                       </button>
                     </div>
                   )}
@@ -1065,9 +1048,17 @@ export function TimelinePage({
                             <div className="tt-subcat-head-row">
                               <button
                                 type="button"
-                                className="tt-subcat-head-main"
+                                className="tt-subcat-head-main lp-target"
                                 onClick={() => toggleSubcategoryExpand(subCompoundKey)}
                                 aria-expanded={isSubExpanded}
+                                {...bindLongPress(() =>
+                                  setActionSheet({
+                                    kind: 'subcategory',
+                                    category: group.category,
+                                    taskLabel: sub.taskLabel,
+                                    accent: subColor.accent,
+                                  }),
+                                )}
                               >
                                 <div className="tt-subcat-title-wrap">
                                   <span
@@ -1100,18 +1091,6 @@ export function TimelinePage({
                                   )}
                                 </span>
                               </button>
-                              <button
-                                type="button"
-                                className="tt-cat-head-edit-btn"
-                                style={{ color: subColor.text }}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  startRenameSubcategory(group.category, sub.taskLabel);
-                                }}
-                                aria-label={`Rename ${sub.taskLabel}`}
-                              >
-                                <Pencil size={13} />
-                              </button>
                             </div>
                           )}
 
@@ -1122,7 +1101,21 @@ export function TimelinePage({
                                   item.entry !== null && editingId === item.entry.id;
 
                                 return (
-                                  <div key={item.id} className="tt-subcat-session">
+                                  <div
+                                    key={item.id}
+                                    className={`tt-subcat-session ${
+                                      !item.isLive && item.entry ? 'lp-target' : ''
+                                    }`}
+                                    {...(!item.isLive && item.entry && !isEditing
+                                      ? bindLongPress(() =>
+                                          setActionSheet({
+                                            kind: 'entry',
+                                            entry: item.entry!,
+                                            accent: subColor.accent,
+                                          }),
+                                        )
+                                      : {})}
+                                  >
                                     {isEditing && item.entry ? (
                                       renderEditForm(item.entry)
                                     ) : (
@@ -1144,26 +1137,6 @@ export function TimelinePage({
                                                 ? `${formatHms(item.durationMs)} · Live`
                                                 : formatDurationBrief(item.durationMs)}
                                             </span>
-                                            {!item.isLive && item.entry && (
-                                              <div className="tt-entry-actions">
-                                                <button
-                                                  type="button"
-                                                  className="tt-action-icon"
-                                                  onClick={() => startEditing(item.entry!)}
-                                                  aria-label="Edit entry"
-                                                >
-                                                  <Pencil size={14} />
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  className="tt-action-icon is-danger"
-                                                  onClick={() => onDeleteEntry(item.entry!.id)}
-                                                  aria-label="Delete entry"
-                                                >
-                                                  <Trash2 size={14} />
-                                                </button>
-                                              </div>
-                                            )}
                                           </div>
                                         </div>
                                         {item.notes ? (
@@ -1194,47 +1167,66 @@ export function TimelinePage({
               Between tasks · −{formatHms(Math.max(0, nowMs - active.stoppedAtMs))}
             </div>
           )}
+
+          <div className="lp-hint">Press and hold anything to rename or edit</div>
         </section>
-      ) : (
-        <section className="tt-timeline-list">
-          {dayEntries.map((entry, idx) => {
-            const prev = idx > 0 ? dayEntries[idx - 1] : null;
-            const gapMs = prev ? Math.max(0, entry.startMs - prev.endMs) : 0;
+      )}
 
-            return (
-              <div key={entry.id} className="tt-timeline-list">
-                {gapMs > 1000 && (
-                  <div className="tt-gap-divider">
-                    <AlertCircle size={13} />
-                    Unlogged · {formatDurationBrief(gapMs)}
-                  </div>
-                )}
-                {renderEntryCard(entry)}
-              </div>
-            );
-          })}
-
-          {showLiveToday &&
-            active.mode === 'running' &&
-            dayEntries.length > 0 &&
-            active.startedAtMs - dayEntries[dayEntries.length - 1].endMs > 1000 && (
-              <div className="tt-gap-divider">
-                <AlertCircle size={13} />
-                Unlogged ·{' '}
-                {formatDurationBrief(
-                  active.startedAtMs - dayEntries[dayEntries.length - 1].endMs,
-                )}
-              </div>
-            )}
-
-          {renderLiveCard()}
-
-          {showNegativeToday && active.mode === 'negative' && (
-            <div className="tt-transition-row">
-              Between tasks · −{formatHms(Math.max(0, nowMs - active.stoppedAtMs))}
-            </div>
-          )}
-        </section>
+      {actionSheet && (
+        <ActionSheet
+          title={
+            actionSheet.kind === 'category'
+              ? actionSheet.category
+              : actionSheet.kind === 'subcategory'
+              ? actionSheet.taskLabel
+              : actionSheet.entry.task || actionSheet.entry.category
+          }
+          subtitle={
+            actionSheet.kind === 'category'
+              ? 'Category'
+              : actionSheet.kind === 'subcategory'
+              ? actionSheet.category
+              : `${formatShortTime(actionSheet.entry.startMs)} – ${formatShortTime(
+                  actionSheet.entry.endMs,
+                )} · ${formatDurationBrief(
+                  Math.max(0, actionSheet.entry.endMs - actionSheet.entry.startMs),
+                )}`
+          }
+          accentColor={actionSheet.accent}
+          actions={
+            actionSheet.kind === 'category'
+              ? [
+                  {
+                    label: 'Rename & color',
+                    icon: <Pencil size={18} />,
+                    onSelect: () => startRenameCategory(actionSheet.category),
+                  },
+                ]
+              : actionSheet.kind === 'subcategory'
+              ? [
+                  {
+                    label: 'Rename task',
+                    icon: <Pencil size={18} />,
+                    onSelect: () =>
+                      startRenameSubcategory(actionSheet.category, actionSheet.taskLabel),
+                  },
+                ]
+              : [
+                  {
+                    label: 'Edit session',
+                    icon: <Pencil size={18} />,
+                    onSelect: () => startEditing(actionSheet.entry),
+                  },
+                  {
+                    label: 'Delete session',
+                    icon: <Trash2 size={18} />,
+                    danger: true,
+                    onSelect: () => onDeleteEntry(actionSheet.entry.id),
+                  },
+                ]
+          }
+          onClose={() => setActionSheet(null)}
+        />
       )}
 
       {dayViewOpen && (
