@@ -32,12 +32,17 @@ export const AutoGrowInput = forwardRef<HTMLTextAreaElement, AutoGrowInputProps>
     const syncHeight = () => {
       const el = innerRef.current;
       if (!el) return;
-      const prevScrollY = window.scrollY;
+      const scroller = el.closest('.tt-main') as HTMLElement | null;
+      const prevScrollTop = scroller ? scroller.scrollTop : window.scrollY;
       el.style.height = '0px';
       el.style.height = `${el.scrollHeight}px`;
       lastWidthRef.current = el.clientWidth;
-      if (window.scrollY !== prevScrollY) {
-        window.scrollTo(0, prevScrollY);
+      if (scroller) {
+        if (scroller.scrollTop !== prevScrollTop) {
+          scroller.scrollTop = prevScrollTop;
+        }
+      } else if (window.scrollY !== prevScrollTop) {
+        window.scrollTo(0, prevScrollTop);
       }
     };
 

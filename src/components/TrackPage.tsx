@@ -65,6 +65,12 @@ export const TrackPage: React.FC<TrackPageProps> = ({
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const vvH = window.visualViewport?.height ?? window.innerHeight;
+    const scroller = el.closest('.tt-main') as HTMLElement | null;
+    if (scroller) {
+      const targetTop = Math.max(0, scroller.scrollTop + rect.top - (vvH - rect.height) / 2);
+      scroller.scrollTo({ top: targetTop, behavior: 'auto' });
+      return;
+    }
     const targetTop = Math.max(0, window.scrollY + rect.top - (vvH - rect.height) / 2);
     window.scrollTo(0, targetTop);
   }, []);
