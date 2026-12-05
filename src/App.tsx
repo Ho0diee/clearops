@@ -68,18 +68,57 @@ export const App: React.FC = () => {
     const vv = window.visualViewport;
     let timerA: number | null = null;
     let timerB: number | null = null;
+    let baselineHeight = window.innerHeight;
+
+    const isEditableElement = (el: Element | null): el is HTMLElement => {
+      if (!(el instanceof HTMLElement)) return false;
+      if (el.isContentEditable) return true;
+      const tag = el.tagName;
+      if (tag === 'TEXTAREA') return true;
+      if (tag === 'INPUT') {
+        const type = ((el as HTMLInputElement).type || 'text').toLowerCase();
+        return !['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].includes(type);
+      }
+      return false;
+    };
 
     const syncKeyboardState = () => {
-      const kbOpen = vv ? vv.height < window.innerHeight - 110 : false;
+      const focusedEditable = isEditableElement(document.activeElement);
+      if (!focusedEditable && window.innerHeight > baselineHeight) {
+        baselineHeight = window.innerHeight;
+      }
+      const vvShrank = vv ? vv.height < window.innerHeight - 110 : false;
+      const winShrank = baselineHeight > 0 && window.innerHeight < baselineHeight - 110;
+      const kbOpen = focusedEditable || vvShrank || winShrank;
       root.classList.toggle('is-kb-open', kbOpen);
+    };
+
+    const centerFocusedInput = () => {
+      const active = document.activeElement;
+      if (!isEditableElement(active)) return;
+      const scroller = active.closest('.tt-main') as HTMLElement | null;
+      if (!scroller) return;
+      const scrollerRect = scroller.getBoundingClientRect();
+      const rect = active.getBoundingClientRect();
+      const targetTop = Math.max(
+        0,
+        scroller.scrollTop + (rect.top - scrollerRect.top) - Math.max(24, (scrollerRect.height - Math.min(rect.height, scrollerRect.height * 0.5)) / 2)
+      );
+      scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
     };
 
     const handleFocusChange = () => {
       syncKeyboardState();
       if (timerA !== null) window.clearTimeout(timerA);
       if (timerB !== null) window.clearTimeout(timerB);
-      timerA = window.setTimeout(syncKeyboardState, 70);
-      timerB = window.setTimeout(syncKeyboardState, 260);
+      timerA = window.setTimeout(() => {
+        syncKeyboardState();
+        centerFocusedInput();
+      }, 90);
+      timerB = window.setTimeout(() => {
+        syncKeyboardState();
+        centerFocusedInput();
+      }, 300);
     };
 
     syncKeyboardState();
