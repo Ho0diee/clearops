@@ -66,8 +66,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     const root = document.documentElement;
     const vv = window.visualViewport;
-    let timerA: number | null = null;
-    let timerB: number | null = null;
+    let closeTimer: number | null = null;
+    let centerTimer: number | null = null;
     let baselineHeight = window.innerHeight;
 
     const isEditableElement = (el: Element | null): el is HTMLElement => {
@@ -82,15 +82,35 @@ export const App: React.FC = () => {
       return false;
     };
 
+    const isKeyboardVisiblyOpen = () => {
+      const vvShrank = vv ? vv.height < window.innerHeight - 110 : false;
+      const winShrank = baselineHeight > 0 && window.innerHeight < baselineHeight - 110;
+      return vvShrank || winShrank;
+    };
+
     const syncKeyboardState = () => {
       const focusedEditable = isEditableElement(document.activeElement);
       if (!focusedEditable && window.innerHeight > baselineHeight) {
         baselineHeight = window.innerHeight;
       }
-      const vvShrank = vv ? vv.height < window.innerHeight - 110 : false;
-      const winShrank = baselineHeight > 0 && window.innerHeight < baselineHeight - 110;
-      const kbOpen = focusedEditable || vvShrank || winShrank;
-      root.classList.toggle('is-kb-open', kbOpen);
+
+      if (focusedEditable || isKeyboardVisiblyOpen()) {
+        if (closeTimer !== null) {
+          window.clearTimeout(closeTimer);
+          closeTimer = null;
+        }
+        root.classList.add('is-kb-open');
+        return;
+      }
+
+      // Keyboard finished closing: wait briefly so iOS animation completes before showing bottom bar once
+      if (closeTimer !== null) window.clearTimeout(closeTimer);
+      closeTimer = window.setTimeout(() => {
+        closeTimer = null;
+        if (!isEditableElement(document.activeElement) && !isKeyboardVisiblyOpen()) {
+          root.classList.remove('is-kb-open');
+        }
+      }, 120);
     };
 
     const centerFocusedInput = () => {
@@ -102,40 +122,48 @@ export const App: React.FC = () => {
       const rect = active.getBoundingClientRect();
       const targetTop = Math.max(
         0,
-        scroller.scrollTop + (rect.top - scrollerRect.top) - Math.max(24, (scrollerRect.height - Math.min(rect.height, scrollerRect.height * 0.5)) / 2)
+        scroller.scrollTop +
+          (rect.top - scrollerRect.top) -
+          Math.max(24, (scrollerRect.height - Math.min(rect.height, scrollerRect.height * 0.5)) / 2)
       );
       scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
     };
 
-    const handleFocusChange = () => {
+    const handleFocusIn = () => {
       syncKeyboardState();
-      if (timerA !== null) window.clearTimeout(timerA);
-      if (timerB !== null) window.clearTimeout(timerB);
-      timerA = window.setTimeout(() => {
-        syncKeyboardState();
+      if (centerTimer !== null) window.clearTimeout(centerTimer);
+      centerTimer = window.setTimeout(() => {
+        centerTimer = null;
         centerFocusedInput();
-      }, 90);
-      timerB = window.setTimeout(() => {
+      }, 220);
+    };
+
+    const handleFocusOut = () => {
+      if (centerTimer !== null) {
+        window.clearTimeout(centerTimer);
+        centerTimer = null;
+      }
+      // Delay slightly so switching between two inputs doesn't flicker the bottom bar
+      if (closeTimer !== null) window.clearTimeout(closeTimer);
+      closeTimer = window.setTimeout(() => {
+        closeTimer = null;
         syncKeyboardState();
-        centerFocusedInput();
-      }, 300);
+      }, 260);
     };
 
     syncKeyboardState();
     vv?.addEventListener('resize', syncKeyboardState);
-    vv?.addEventListener('scroll', syncKeyboardState);
     window.addEventListener('resize', syncKeyboardState);
-    document.addEventListener('focusin', handleFocusChange);
-    document.addEventListener('focusout', handleFocusChange);
+    document.addEventListener('focusin', handleFocusIn);
+    document.addEventListener('focusout', handleFocusOut);
 
     return () => {
-      if (timerA !== null) window.clearTimeout(timerA);
-      if (timerB !== null) window.clearTimeout(timerB);
+      if (closeTimer !== null) window.clearTimeout(closeTimer);
+      if (centerTimer !== null) window.clearTimeout(centerTimer);
       vv?.removeEventListener('resize', syncKeyboardState);
-      vv?.removeEventListener('scroll', syncKeyboardState);
       window.removeEventListener('resize', syncKeyboardState);
-      document.removeEventListener('focusin', handleFocusChange);
-      document.removeEventListener('focusout', handleFocusChange);
+      document.removeEventListener('focusin', handleFocusIn);
+      document.removeEventListener('focusout', handleFocusOut);
       root.classList.remove('is-kb-open');
     };
   }, []);

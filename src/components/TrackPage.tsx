@@ -60,67 +60,17 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   const formAnchorRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
 
-  const snapFormToViewport = useCallback(() => {
-    const activeEl = document.activeElement as HTMLElement | null;
-    const targetEl =
-      activeEl &&
-      (activeEl.id === 'tt-exact-task' ||
-        activeEl.id === 'tt-task-notes' ||
-        activeEl.id === 'tt-category-select')
-        ? activeEl
-        : formAnchorRef.current;
-    if (!targetEl) return;
-    const rect = targetEl.getBoundingClientRect();
-    const scroller = targetEl.closest('.tt-main') as HTMLElement | null;
-    if (scroller) {
-      const scrollerRect = scroller.getBoundingClientRect();
-      const targetTop = Math.max(
-        0,
-        scroller.scrollTop +
-          (rect.top - scrollerRect.top) -
-          Math.max(24, (scrollerRect.height - Math.min(rect.height, scrollerRect.height * 0.5)) / 2)
-      );
-      scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
-      return;
-    }
-    const vvH = window.visualViewport?.height ?? window.innerHeight;
-    const targetTop = Math.max(0, window.scrollY + rect.top - (vvH - rect.height) / 2);
-    window.scrollTo(0, targetTop);
+  const alignFormViewport = useCallback(() => {
+    // Centering is handled once in App.tsx after the iOS keyboard finishes animating.
   }, []);
 
-  const alignFormViewport = useCallback(() => {
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-    }
-    rafRef.current = window.requestAnimationFrame(() => {
-      rafRef.current = null;
-      snapFormToViewport();
-    });
-  }, [snapFormToViewport]);
-
   useEffect(() => {
-    const vv = window.visualViewport;
-    const handleViewportResize = () => {
-      const activeId = (document.activeElement as HTMLElement | null)?.id;
-      if (
-        activeId === 'tt-category-select' ||
-        activeId === 'tt-exact-task' ||
-        activeId === 'tt-task-notes'
-      ) {
-        snapFormToViewport();
-      }
-    };
-
-    vv?.addEventListener('resize', handleViewportResize);
-    window.addEventListener('resize', handleViewportResize);
     return () => {
-      vv?.removeEventListener('resize', handleViewportResize);
-      window.removeEventListener('resize', handleViewportResize);
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
       }
     };
-  }, [snapFormToViewport]);
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => {
