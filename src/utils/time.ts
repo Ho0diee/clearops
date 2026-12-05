@@ -51,6 +51,65 @@ export function get6AmMsForDate(ms: number = Date.now()): number {
   return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 6, 0, 0, 0).getTime();
 }
 
+/**
+ * Returns the most recent 6:00 AM local timestamp at or before `ms`.
+ * Before 6:00 AM, the active "day" started at 6:00 AM yesterday.
+ */
+export function getLogicalDayStartMs(ms: number = Date.now()): number {
+  const today6Am = get6AmMsForDate(ms);
+  if (ms >= today6Am) return today6Am;
+  const dt = new Date(ms);
+  return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() - 1, 6, 0, 0, 0).getTime();
+}
+
+export function resolvePersistedDate(
+  saved: { date?: string; savedAtMs?: number } | null | undefined,
+  nowMs: number = Date.now()
+): string {
+  const todayIso = getLocalDateIso(nowMs);
+  if (
+    saved &&
+    typeof saved.date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(saved.date) &&
+    typeof saved.savedAtMs === 'number' &&
+    saved.savedAtMs >= getLogicalDayStartMs(nowMs)
+  ) {
+    return saved.date;
+  }
+  return todayIso;
+}
+
+export function loadPersistedSelectedDate(
+  storageKey: string,
+  nowMs: number = Date.now()
+): string {
+  if (typeof window === 'undefined') return getLocalDateIso(nowMs);
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return getLocalDateIso(nowMs);
+    const parsed = JSON.parse(raw) as { date?: string; savedAtMs?: number };
+    return resolvePersistedDate(parsed, nowMs);
+  } catch {
+    return getLocalDateIso(nowMs);
+  }
+}
+
+export function savePersistedSelectedDate(
+  storageKey: string,
+  dateIso: string,
+  nowMs: number = Date.now()
+): void {
+  if (typeof window === 'undefined' || !/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+  try {
+    window.localStorage.setItem(
+      storageKey,
+      JSON.stringify({ date: dateIso, savedAtMs: nowMs })
+    );
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
 export function formatHms(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(Math.abs(ms) / 1000));
   const hours = Math.floor(totalSeconds / 3600);

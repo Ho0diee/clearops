@@ -36,6 +36,8 @@ import {
   getLocalDateIso,
   getNextSundayIso,
   inferDefaultNotifyTimeFromText,
+  loadPersistedSelectedDate,
+  savePersistedSelectedDate,
 } from '../utils/time';
 import {
   enableMorningPush,
@@ -335,8 +337,12 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     if (initialDay === 'tomorrow') return addDaysIso(todayIso, 1);
     if (initialDay === 'yesterday') return addDaysIso(todayIso, -1);
     if (initialDay === 'today') return todayIso;
-    return new Date().getHours() >= 18 ? addDaysIso(todayIso, 1) : todayIso;
+    return loadPersistedSelectedDate('timetrack_goals_selected_date_v1');
   });
+
+  useEffect(() => {
+    savePersistedSelectedDate('timetrack_goals_selected_date_v1', selectedDate);
+  }, [selectedDate]);
 
   const [composerMode, setComposerMode] = useState<ComposerMode>('none');
   const [missedModalOpen, setMissedModalOpen] = useState(false);

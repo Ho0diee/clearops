@@ -28,6 +28,8 @@ import {
   computeLocalFireAtMs,
   formatDurationBrief,
   formatHms,
+  loadPersistedSelectedDate,
+  savePersistedSelectedDate,
   formatShortDateHeader,
   formatShortTime,
   formatTimeInputValue,
@@ -134,7 +136,13 @@ export function TimelinePage({
   onRenameSubcategory,
   onSetCategoryColor,
 }: TimelinePageProps) {
-  const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateIso());
+  const [selectedDate, setSelectedDate] = useState<string>(() =>
+    loadPersistedSelectedDate('timetrack_timeline_selected_date_v1')
+  );
+
+  useEffect(() => {
+    savePersistedSelectedDate('timetrack_timeline_selected_date_v1', selectedDate);
+  }, [selectedDate]);
   const [viewMode, setViewMode] = useState<DayLogViewMode>(() => loadStoredViewMode());
   const [dayViewOpen, setDayViewOpen] = useState(false);
   const [actionSheet, setActionSheet] = useState<
