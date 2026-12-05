@@ -25,6 +25,8 @@ struct WebViewContainer: UIViewRepresentable {
     webView.uiDelegate = context.coordinator
     webView.allowsBackForwardNavigationGestures = false
     webView.scrollView.bounces = false
+    webView.scrollView.showsVerticalScrollIndicator = false
+    webView.scrollView.showsHorizontalScrollIndicator = false
     webView.scrollView.contentInsetAdjustmentBehavior = .automatic
     webView.isOpaque = false
     webView.backgroundColor = UIColor(red: 15/255, green: 15/255, blue: 16/255, alpha: 1)
