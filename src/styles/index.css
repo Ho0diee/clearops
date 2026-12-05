@@ -91,7 +91,7 @@ body {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(80px + env(safe-area-inset-bottom, 0px));
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(68px + env(safe-area-inset-bottom, 0px));
 }
 
 html.is-kb-open .tt-bottom-nav {
@@ -3272,7 +3272,7 @@ html.is-dark-screen .tt-tab-count {
    ========================================================================== */
 
 .tt-bottom-nav {
-  padding: 6px 8px max(10px, calc(env(safe-area-inset-bottom, 0px) - 6px));
+  padding: 4px 8px max(8px, calc(env(safe-area-inset-bottom, 0px) - 20px));
 }
 
 .tt-tabs {
@@ -3287,8 +3287,8 @@ html.is-dark-screen .tt-tab-count {
 .tt-tab {
   position: relative;
   flex-direction: column;
-  gap: 3px;
-  padding: 6px 4px 4px;
+  gap: 2px;
+  padding: 4px 4px 2px;
   border-radius: 0;
   background: transparent;
   font-size: 11px;
