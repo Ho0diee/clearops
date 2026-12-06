@@ -5,7 +5,6 @@ import {
   ChevronRight,
   FileUp,
   Flag,
-  Link2,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -73,15 +72,6 @@ function readFileAsBase64(file: File): Promise<string> {
   });
 }
 
-function readFileAsText(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-    reader.onerror = () => reject(new Error('Could not read that file.'));
-    reader.readAsText(file);
-  });
-}
-
 function formatUpdatedAt(ms: number): string {
   try {
     return new Date(ms).toLocaleDateString(undefined, {
@@ -113,12 +103,9 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
   // Import / Re-upload panel state
   const [composerOpen, setComposerOpen] = useState<boolean>(pages.length === 0);
   const [targetPageId, setTargetPageId] = useState<string | undefined>(undefined);
-  const [docUrl, setDocUrl] = useState('');
-  const [rawText, setRawText] = useState('');
   const [selectedFile, setSelectedFile] = useState<{
     name: string;
-    docxBase64?: string;
-    rawText?: string;
+    docxBase64: string;
   } | null>(null);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
@@ -174,8 +161,6 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
 
   const openNewImport = () => {
     setTargetPageId(undefined);
-    setDocUrl('');
-    setRawText('');
     setSelectedFile(null);
     setImportError(null);
     setComposerOpen(true);
@@ -187,8 +172,6 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
       return;
     }
     setTargetPageId(activePage.id);
-    setDocUrl(activePage.sourceUrl ?? '');
-    setRawText('');
     setSelectedFile(null);
     setImportError(null);
     setComposerOpen(true);
@@ -200,15 +183,14 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
     if (!file) return;
     setImportError(null);
 
+    if (!file.name.toLowerCase().endsWith('.docx')) {
+      setImportError('Please upload a .docx file exported from Google Docs.');
+      return;
+    }
+
     try {
-      const lower = file.name.toLowerCase();
-      if (lower.endsWith('.docx')) {
-        const docxBase64 = await readFileAsBase64(file);
-        setSelectedFile({ name: file.name, docxBase64 });
-      } else {
-        const text = await readFileAsText(file);
-        setSelectedFile({ name: file.name, rawText: text });
-      }
+      const docxBase64 = await readFileAsBase64(file);
+      setSelectedFile({ name: file.name, docxBase64 });
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Failed to read file.');
     }
@@ -218,22 +200,8 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
     e.preventDefault();
     if (importing) return;
 
-    const cleanUrl = docUrl.trim();
-    const cleanText = rawText.trim();
-
-    const payload: Record<string, string> = {};
-    if (selectedFile?.docxBase64) {
-      payload.docxBase64 = selectedFile.docxBase64;
-      payload.fileName = selectedFile.name;
-    } else if (selectedFile?.rawText) {
-      payload.rawText = selectedFile.rawText;
-      payload.fileName = selectedFile.name;
-    } else if (cleanUrl) {
-      payload.docUrl = cleanUrl;
-    } else if (cleanText) {
-      payload.rawText = cleanText;
-    } else {
-      setImportError('Upload a .docx / .txt file, paste a Google Doc link, or paste your week goals text.');
+    if (!selectedFile) {
+      setImportError('Choose a .docx file first.');
       return;
     }
 
@@ -244,7 +212,10 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
       const resp = await fetch('/api/parse-week-goals', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          docxBase64: selectedFile.docxBase64,
+          fileName: selectedFile.name,
+        }),
       });
       const data = (await resp.json().catch(() => ({}))) as ParsedWeekGoalResponse;
       if (!resp.ok || !data.ok || !data.page) {
@@ -254,14 +225,12 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
       const nextId = onUpsertPage({
         id: targetPageId,
         title: data.page.title,
-        sourceUrl: cleanUrl || undefined,
         categories: data.page.categories,
       });
 
       setSelectedPageId(nextId);
       setComposerOpen(false);
       setTargetPageId(undefined);
-      setRawText('');
       setSelectedFile(null);
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Failed to import week goals.');
@@ -299,7 +268,7 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
     ? pages.find((p) => p.id === targetPageId) ?? null
     : null;
 
-  const canSubmit = Boolean(selectedFile || docUrl.trim() || rawText.trim());
+  const canSubmit = Boolean(selectedFile);
 
   return (
     <div className="tt-page wg-page">
@@ -431,8 +400,8 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
               </h2>
               <p className="wg-import-hint">
                 {targetPageForLabel
-                  ? 'Re-uploading updates all categories and goals at once while keeping your checkmarks on matching goals.'
-                  : 'Export your Google Doc as .docx or .txt, paste a link-shared Google Doc URL, or paste the text directly.'}
+                  ? 'Upload an updated .docx file to refresh all categories and goals at once while keeping your checkmarks.'
+                  : 'Download your Google Doc as .docx and upload it here.'}
               </p>
             </div>
             {pages.length > 0 && (
@@ -452,7 +421,7 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".docx,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               className="wg-file-input-hidden"
               onChange={handleFileChange}
             />
@@ -468,7 +437,7 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
                 <span>
                   {selectedFile
                     ? selectedFile.name
-                    : 'Upload Google Doc (.docx / .txt)'}
+                    : 'Choose .docx file'}
                 </span>
               </button>
               {selectedFile && (
@@ -482,29 +451,6 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
                 </button>
               )}
             </div>
-
-            {/* Optional Google Doc URL */}
-            <div className="wg-url-row">
-              <Link2 size={15} className="wg-url-icon" />
-              <input
-                type="url"
-                className="wg-url-input"
-                placeholder="Or paste a Google Doc link..."
-                value={docUrl}
-                onChange={(e) => setDocUrl(e.target.value)}
-                disabled={importing}
-              />
-            </div>
-
-            {/* Direct paste textarea */}
-            <textarea
-              className="wg-paste-input"
-              rows={6}
-              placeholder="Or paste your Google Doc week goals here..."
-              value={rawText}
-              onChange={(e) => setRawText(e.target.value)}
-              disabled={importing}
-            />
 
             {importError && <div className="wg-error">{importError}</div>}
 
@@ -656,8 +602,8 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
             <Flag size={28} className="wg-empty-icon" />
             <p className="wg-empty-title">No week goals yet</p>
             <p className="wg-empty-sub">
-              Upload a Google Doc or paste your weekly goals and AI will turn them
-              into organized checkmarks with descriptions.
+              Upload a .docx export of your Google Doc and AI will turn it into
+              organized checkmarks with descriptions.
             </p>
             <button
               type="button"
