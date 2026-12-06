@@ -82,11 +82,21 @@ export const App: React.FC = () => {
       return false;
     };
 
-    const isKeyboardVisiblyOpen = () => {
+    const getCurrentHeight = () => {
       const currentH = Math.min(window.innerHeight, vv?.height ?? window.innerHeight);
       if (window.innerHeight > maxHeight) maxHeight = window.innerHeight;
       if (vv && vv.height > maxHeight) maxHeight = vv.height;
+      return currentH;
+    };
+
+    const isKeyboardVisiblyOpen = () => {
+      const currentH = getCurrentHeight();
       return maxHeight > 0 && currentH < maxHeight - 110;
+    };
+
+    const isViewportFullyRestored = () => {
+      const currentH = getCurrentHeight();
+      return maxHeight <= 0 || currentH >= maxHeight - 10;
     };
 
     const syncKeyboardState = () => {
@@ -99,13 +109,20 @@ export const App: React.FC = () => {
         return;
       }
 
+      if (!root.classList.contains('is-kb-open')) {
+        return;
+      }
+
+      // Keep bottom bar hidden until the iOS keyboard slide-down has completely finished
+      // so the bar never renders mid-height and snaps down.
       if (closeTimer !== null) window.clearTimeout(closeTimer);
+      const delay = isViewportFullyRestored() ? 150 : 280;
       closeTimer = window.setTimeout(() => {
         closeTimer = null;
         if (!isKeyboardVisiblyOpen()) {
           root.classList.remove('is-kb-open');
         }
-      }, 80);
+      }, delay);
     };
 
     const centerFocusedInput = () => {
