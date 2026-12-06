@@ -242,6 +242,7 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
             ? rawPage.sourceUrl.trim()
             : undefined,
         categories: categoriesList,
+        archived: rawPage.archived === true ? true : undefined,
         createdAtMs: typeof rawPage.createdAtMs === 'number' ? rawPage.createdAtMs : 0,
         updatedAtMs: typeof rawPage.updatedAtMs === 'number' ? rawPage.updatedAtMs : 0,
       });
@@ -2458,6 +2459,7 @@ export function useTrackerStore() {
           title: cleanTitle,
           sourceUrl: cleanUrl ?? existingPage?.sourceUrl,
           categories: nextCategories,
+          archived: existingPage?.archived,
           createdAtMs: existingPage?.createdAtMs || nowMs,
           updatedAtMs: nowMs,
         };
@@ -2530,6 +2532,26 @@ export function useTrackerStore() {
     [updateState]
   );
 
+  const setWeekGoalPageArchived = useCallback(
+    (pageId: string, archived: boolean) => {
+      const nowMs = Date.now();
+      updateState((prev) => {
+        const existingPages = prev.weekGoals || [];
+        const nextPages = existingPages.map((p) =>
+          p.id === pageId
+            ? { ...p, archived: archived ? true : undefined, updatedAtMs: nowMs }
+            : p
+        );
+        return {
+          ...prev,
+          weekGoals: nextPages,
+          updatedAtMs: nowMs,
+        };
+      }, true);
+    },
+    [updateState]
+  );
+
   const renameWeekGoalPage = useCallback(
     (pageId: string, title: string) => {
       const clean = title.trim();
@@ -2585,6 +2607,7 @@ export function useTrackerStore() {
     toggleWeekGoalItem,
     deleteWeekGoalPage,
     renameWeekGoalPage,
+    setWeekGoalPageArchived,
     renameCategory,
     renameSubcategory,
     setCategoryColor,

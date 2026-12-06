@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
-  Flag,
+  ChevronUp,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -32,6 +35,7 @@ interface WeekGoalsPageProps {
   onToggleItem: (pageId: string, categoryId: string, itemId: string) => void;
   onDeletePage: (pageId: string) => void;
   onRenamePage: (pageId: string, title: string) => void;
+  onSetArchived: (pageId: string, archived: boolean) => void;
 }
 
 interface ParsedWeekGoalResponse {
@@ -47,23 +51,37 @@ interface ParsedWeekGoalResponse {
   };
 }
 
+type PasteMode = { kind: 'new' } | { kind: 'update'; pageId: string } | null;
+
 const SELECTED_WEEK_PAGE_KEY = 'timetrack_selected_week_page_v1';
 
-const CATEGORY_ACCENTS = [
-  { border: 'rgba(245, 158, 11, 0.32)', bg: 'rgba(245, 158, 11, 0.06)', dot: '#f59e0b', pillBg: 'rgba(245, 158, 11, 0.14)', pillText: '#fbbf24' },
-  { border: 'rgba(96, 165, 250, 0.30)', bg: 'rgba(96, 165, 250, 0.06)', dot: '#60a5fa', pillBg: 'rgba(96, 165, 250, 0.14)', pillText: '#93c5fd' },
-  { border: 'rgba(52, 211, 153, 0.30)', bg: 'rgba(52, 211, 153, 0.06)', dot: '#34d399', pillBg: 'rgba(52, 211, 153, 0.14)', pillText: '#6ee7b7' },
-  { border: 'rgba(167, 139, 250, 0.30)', bg: 'rgba(167, 139, 250, 0.06)', dot: '#a78bfa', pillBg: 'rgba(167, 139, 250, 0.14)', pillText: '#c4b5fd' },
-  { border: 'rgba(251, 113, 133, 0.30)', bg: 'rgba(251, 113, 133, 0.06)', dot: '#fb7185', pillBg: 'rgba(251, 113, 133, 0.14)', pillText: '#fda4af' },
-  { border: 'rgba(45, 212, 191, 0.30)', bg: 'rgba(45, 212, 191, 0.06)', dot: '#2dd4bf', pillBg: 'rgba(45, 212, 191, 0.14)', pillText: '#5eead4' },
+// Same palette as Day Goals folders so the pages feel connected
+const CATEGORY_THEMES = [
+  { bg: 'rgba(245, 158, 11, 0.08)', border: 'rgba(245, 158, 11, 0.25)', accent: '#f59e0b', title: '#fbbf24' },
+  { bg: 'rgba(56, 189, 248, 0.09)', border: 'rgba(56, 189, 248, 0.28)', accent: '#38bdf8', title: '#7dd3fc' },
+  { bg: 'rgba(52, 211, 153, 0.08)', border: 'rgba(52, 211, 153, 0.25)', accent: '#10b981', title: '#6ee7b7' },
+  { bg: 'rgba(167, 139, 250, 0.09)', border: 'rgba(167, 139, 250, 0.26)', accent: '#a78bfa', title: '#c4b5fd' },
+  { bg: 'rgba(251, 113, 133, 0.08)', border: 'rgba(251, 113, 133, 0.25)', accent: '#fb7185', title: '#fda4af' },
+  { bg: 'rgba(45, 212, 191, 0.08)', border: 'rgba(45, 212, 191, 0.25)', accent: '#2dd4bf', title: '#5eead4' },
+  { bg: 'rgba(251, 146, 60, 0.08)', border: 'rgba(251, 146, 60, 0.25)', accent: '#fb923c', title: '#fdba74' },
 ];
 
-function formatUpdatedAt(ms: number): string {
+function countPage(page: WeekGoalPage): { done: number; total: number } {
+  let done = 0;
+  let total = 0;
+  for (const cat of page.categories) {
+    for (const item of cat.items) {
+      total += 1;
+      if (item.done) done += 1;
+    }
+  }
+  return { done, total };
+}
+
+function formatShortDate(ms: number): string {
+  if (!ms) return '';
   try {
-    return new Date(ms).toLocaleDateString(undefined, {
-      month: 'short',
-      day: 'numeric',
-    });
+    return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   } catch {
     return '';
   }
@@ -75,94 +93,91 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
   onToggleItem,
   onDeletePage,
   onRenamePage,
+  onSetArchived,
 }) => {
+  // Active weeks in chronological order (oldest → newest) so ← goes back in time
+  const activeWeeks = useMemo(
+    () =>
+      pages
+        .filter((p) => !p.archived)
+        .sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0)),
+    [pages]
+  );
+  const archivedWeeks = useMemo(
+    () =>
+      pages
+        .filter((p) => p.archived)
+        .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0)),
+    [pages]
+  );
+
   const [selectedPageId, setSelectedPageId] = useState<string | null>(() => {
     try {
-      const saved = localStorage.getItem(SELECTED_WEEK_PAGE_KEY);
-      if (saved && pages.some((p) => p.id === saved)) return saved;
+      return localStorage.getItem(SELECTED_WEEK_PAGE_KEY);
     } catch {
-      /* ignore */
+      return null;
     }
-    return pages[0]?.id ?? null;
   });
 
-  // Import / Update panel state
-  const [composerOpen, setComposerOpen] = useState<boolean>(pages.length === 0);
-  const [targetPageId, setTargetPageId] = useState<string | undefined>(undefined);
-  const [rawText, setRawText] = useState('');
+  const [pasteMode, setPasteMode] = useState<PasteMode>(null);
+  const [pasteText, setPasteText] = useState('');
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
 
-  // Collapsed categories & expanded goal descriptions
   const [collapsedCats, setCollapsedCats] = useState<Set<string>>(() => new Set());
-  const [collapsedGoals, setCollapsedGoals] = useState<Set<string>>(() => new Set());
+  const [expandedGoals, setExpandedGoals] = useState<Set<string>>(() => new Set());
+  const [expandedCatDescs, setExpandedCatDescs] = useState<Set<string>>(() => new Set());
 
-  // Rename & ActionSheet menu
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [archiveModalOpen, setArchiveModalOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
 
-  // Keep selectedPageId synced when pages change
-  useEffect(() => {
-    if (pages.length === 0) {
-      setSelectedPageId(null);
-      return;
-    }
-    if (!selectedPageId || !pages.some((p) => p.id === selectedPageId)) {
-      setSelectedPageId(pages[0].id);
-    }
-  }, [pages, selectedPageId]);
+  const activePage = useMemo(() => {
+    if (activeWeeks.length === 0) return null;
+    return (
+      activeWeeks.find((p) => p.id === selectedPageId) ??
+      activeWeeks[activeWeeks.length - 1]
+    );
+  }, [activeWeeks, selectedPageId]);
+
+  const activeIndex = activePage ? activeWeeks.findIndex((p) => p.id === activePage.id) : -1;
 
   useEffect(() => {
-    if (!selectedPageId) return;
+    if (!activePage) return;
     try {
-      localStorage.setItem(SELECTED_WEEK_PAGE_KEY, selectedPageId);
+      localStorage.setItem(SELECTED_WEEK_PAGE_KEY, activePage.id);
     } catch {
       /* ignore */
     }
-  }, [selectedPageId]);
-
-  const activePage = useMemo(
-    () => pages.find((p) => p.id === selectedPageId) ?? pages[0] ?? null,
-    [pages, selectedPageId]
-  );
-
-  const stats = useMemo(() => {
-    if (!activePage) return { done: 0, total: 0 };
-    let done = 0;
-    let total = 0;
-    for (const cat of activePage.categories) {
-      for (const item of cat.items) {
-        total += 1;
-        if (item.done) done += 1;
-      }
-    }
-    return { done, total };
   }, [activePage]);
 
-  const openNewImport = () => {
-    setTargetPageId(undefined);
-    setRawText('');
-    setImportError(null);
-    setComposerOpen(true);
+  const stats = useMemo(
+    () => (activePage ? countPage(activePage) : { done: 0, total: 0 }),
+    [activePage]
+  );
+
+  const selectWeek = (id: string) => {
+    setSelectedPageId(id);
+    setRenaming(false);
   };
 
-  const openReupload = () => {
-    if (!activePage) {
-      openNewImport();
-      return;
-    }
-    setTargetPageId(activePage.id);
-    setRawText('');
+  const openPaste = (mode: PasteMode) => {
+    setPasteMode(mode);
+    setPasteText('');
     setImportError(null);
-    setComposerOpen(true);
   };
 
-  const handleImportSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const closePaste = () => {
     if (importing) return;
+    setPasteMode(null);
+    setImportError(null);
+  };
 
-    const cleanText = rawText.trim();
+  const handleSubmitPaste = async () => {
+    if (!pasteMode || importing) return;
+    const cleanText = pasteText.trim();
     if (!cleanText) {
       setImportError('Paste your week goals first.');
       return;
@@ -170,7 +185,6 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
 
     setImporting(true);
     setImportError(null);
-
     try {
       const resp = await fetch('/api/parse-week-goals', {
         method: 'POST',
@@ -183,15 +197,15 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
       }
 
       const nextId = onUpsertPage({
-        id: targetPageId,
+        id: pasteMode.kind === 'update' ? pasteMode.pageId : undefined,
         title: data.page.title,
         categories: data.page.categories,
       });
 
       setSelectedPageId(nextId);
-      setComposerOpen(false);
-      setTargetPageId(undefined);
-      setRawText('');
+      setPasteMode(null);
+      setPasteText('');
+      setExpandedGoals(new Set());
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Failed to import week goals.');
     } finally {
@@ -199,20 +213,14 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
     }
   };
 
-  const toggleCategoryCollapse = (catId: string) => {
-    setCollapsedCats((prev) => {
+  const toggleInSet = (
+    setter: React.Dispatch<React.SetStateAction<Set<string>>>,
+    key: string
+  ) => {
+    setter((prev) => {
       const next = new Set(prev);
-      if (next.has(catId)) next.delete(catId);
-      else next.add(catId);
-      return next;
-    });
-  };
-
-  const toggleGoalDetails = (goalId: string) => {
-    setCollapsedGoals((prev) => {
-      const next = new Set(prev);
-      if (next.has(goalId)) next.delete(goalId);
-      else next.add(goalId);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   };
@@ -224,363 +232,479 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
     setRenaming(false);
   };
 
-  const targetPageForLabel = targetPageId
-    ? pages.find((p) => p.id === targetPageId) ?? null
+  const pasteTargetTitle =
+    pasteMode?.kind === 'update'
+      ? pages.find((p) => p.id === pasteMode.pageId)?.title ?? 'Week'
+      : null;
+
+  const confirmDeletePage = confirmDeleteId
+    ? pages.find((p) => p.id === confirmDeleteId) ?? null
     : null;
 
-  const canSubmit = Boolean(rawText.trim());
+  const subLabel = activePage
+    ? activeWeeks.length > 1
+      ? `Week ${activeIndex + 1} of ${activeWeeks.length} · Updated ${formatShortDate(activePage.updatedAtMs)}`
+      : `Updated ${formatShortDate(activePage.updatedAtMs)}`
+    : 'No active weeks';
 
   return (
-    <div className="tt-page wg-page">
-      {/* Header */}
-      <header className="wg-header">
-        <div className="wg-header-top">
-          <div className="wg-header-title-wrap">
-            {renaming && activePage ? (
-              <form
-                className="wg-rename-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  commitRename();
-                }}
+    <div className="tt-page tt-morning-page wg-page">
+      {/* Header — mirrors the Day Goals date navigator */}
+      <div className="tt-goals-nav">
+        <button
+          type="button"
+          className="tt-goals-arrow"
+          onClick={() => activeIndex > 0 && selectWeek(activeWeeks[activeIndex - 1].id)}
+          disabled={activeIndex <= 0}
+          aria-label="Previous week"
+        >
+          <ChevronLeft size={18} />
+        </button>
+
+        <div className="tt-goals-date-btn">
+          {renaming && activePage ? (
+            <form
+              className="wg-rename-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                commitRename();
+              }}
+            >
+              <input
+                type="text"
+                className="wg-rename-input"
+                value={renameDraft}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                onBlur={commitRename}
+                autoFocus
+                aria-label="Week name"
+              />
+            </form>
+          ) : (
+            <h1 className="tt-morning-date wg-week-title">
+              {activePage ? activePage.title : 'Week Goals'}
+            </h1>
+          )}
+          <span className="tt-goals-date-sub">{subLabel}</span>
+        </div>
+
+        <button
+          type="button"
+          className="tt-goals-arrow"
+          onClick={() =>
+            activeIndex >= 0 &&
+            activeIndex < activeWeeks.length - 1 &&
+            selectWeek(activeWeeks[activeIndex + 1].id)
+          }
+          disabled={activeIndex < 0 || activeIndex >= activeWeeks.length - 1}
+          aria-label="Next week"
+        >
+          <ChevronRight size={18} />
+        </button>
+      </div>
+
+      {/* Week switcher — only when there are multiple active weeks */}
+      {activeWeeks.length > 1 && (
+        <div className="wg-week-strip" role="tablist" aria-label="Weeks">
+          {activeWeeks.map((p, idx) => {
+            const { done, total } = countPage(p);
+            const isActive = p.id === activePage?.id;
+            const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={`wg-week-chip ${isActive ? 'is-active' : ''}`}
+                onClick={() => selectWeek(p.id)}
+                title={p.title}
               >
-                <input
-                  type="text"
-                  className="wg-rename-input"
-                  value={renameDraft}
-                  onChange={(e) => setRenameDraft(e.target.value)}
-                  onBlur={commitRename}
-                  autoFocus
-                />
-              </form>
-            ) : (
-              <h1 className="wg-title">
-                {activePage ? activePage.title : 'Week Goals'}
-              </h1>
-            )}
-            <div className="wg-subtitle">
-              {activePage ? (
-                <>
-                  <span className="wg-progress-pill">
-                    {stats.done}/{stats.total} done
-                  </span>
-                  <span className="wg-updated">
-                    Updated {formatUpdatedAt(activePage.updatedAtMs)}
-                  </span>
-                </>
-              ) : (
-                <span>Paste your week goals to organize them with AI</span>
+                <span className="wg-week-chip-label">Wk {idx + 1}</span>
+                <span className="wg-week-chip-pct">{pct}%</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <section className="tt-goals-card" aria-label="Week goals checklist">
+        <div className="tt-goals-main">
+          <div className="tt-goals-card-head">
+            <span className="tt-goals-card-title">Goals</span>
+            <div className="wg-card-head-right">
+              {stats.total > 0 && (
+                <span className="tt-goals-counter">
+                  {stats.done} of {stats.total}
+                </span>
+              )}
+              {activePage && (
+                <button
+                  type="button"
+                  className="tt-goal-icon-btn"
+                  aria-label="Week options"
+                  onClick={() => setPageMenuOpen(true)}
+                >
+                  <MoreHorizontal size={18} />
+                </button>
               )}
             </div>
           </div>
 
-          <div className="wg-header-actions">
-            {activePage && (
-              <button
-                type="button"
-                className="wg-action-btn is-secondary"
-                onClick={openReupload}
-                title="Paste updated goals to refresh this week page"
-              >
-                <RefreshCw size={15} />
-                <span>Update</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="wg-action-btn is-primary"
-              onClick={openNewImport}
-              title="Import a new week goals page"
-            >
-              <Plus size={16} />
-              <span>New</span>
-            </button>
-            {activePage && (
-              <button
-                type="button"
-                className="wg-icon-btn"
-                aria-label="Page options"
-                onClick={() => setPageMenuOpen(true)}
-              >
-                <MoreHorizontal size={18} />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Page switcher pills */}
-        {pages.length > 0 && (
-          <div className="wg-page-pills" role="tablist" aria-label="Week goal pages">
-            {pages.map((p) => {
-              const isSelected = activePage?.id === p.id;
-              let done = 0;
-              let total = 0;
-              for (const c of p.categories) {
-                for (const it of c.items) {
-                  total += 1;
-                  if (it.done) done += 1;
-                }
-              }
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  className={`wg-page-pill ${isSelected ? 'is-active' : ''}`}
-                  onClick={() => {
-                    setSelectedPageId(p.id);
-                    setRenaming(false);
-                  }}
-                >
-                  <span className="wg-page-pill-title">{p.title}</span>
-                  <span className="wg-page-pill-count">
-                    {done}/{total}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </header>
-
-      {/* AI Import / Re-upload Card */}
-      {composerOpen && (
-        <section className="wg-import-card" aria-label="Import Week Goals">
-          <div className="wg-import-head">
-            <div className="wg-import-head-text">
-              <div className="wg-import-badge">
-                <Sparkles size={13} />
-                <span>AI Week Import</span>
-              </div>
-              <h2 className="wg-import-title">
-                {targetPageForLabel
-                  ? `Update "${targetPageForLabel.title}"`
-                  : 'Paste Week Goals'}
-              </h2>
-              <p className="wg-import-hint">
-                {targetPageForLabel
-                  ? 'Paste your updated week goals to refresh all categories and goals at once while keeping your checkmarks.'
-                  : 'Copy and paste your week goals from Google Docs and AI will organize them into categories and checkmarks.'}
-              </p>
+          {stats.total > 0 && (
+            <div className="tt-goals-progress" aria-hidden="true">
+              <span
+                className="tt-goals-progress-fill"
+                style={{ width: `${Math.round((stats.done / stats.total) * 100)}%` }}
+              />
             </div>
-            {pages.length > 0 && (
-              <button
-                type="button"
-                className="wg-icon-btn"
-                aria-label="Close import panel"
-                onClick={() => setComposerOpen(false)}
-              >
-                <X size={18} />
-              </button>
-            )}
-          </div>
+          )}
 
-          <form className="wg-import-form" onSubmit={handleImportSubmit}>
-            <textarea
-              className="wg-paste-input"
-              rows={8}
-              placeholder="Paste your week goals here..."
-              value={rawText}
-              onChange={(e) => setRawText(e.target.value)}
-              disabled={importing}
-            />
-
-            {importError && <div className="wg-error">{importError}</div>}
-
-            <div className="wg-import-footer">
-              <button
-                type="submit"
-                className="wg-submit-btn"
-                disabled={importing || !canSubmit}
-              >
-                <Sparkles size={16} />
-                <span>
-                  {importing
-                    ? 'Organizing with AI...'
-                    : targetPageForLabel
-                    ? 'Update Week Goals'
-                    : 'Import Week Goals'}
-                </span>
-              </button>
+          {!activePage ? (
+            <div className="tt-goals-empty">
+              No week goals yet — tap <strong>New Week</strong> and paste your week
+              goals. AI will sort them into categories with checkmarks.
             </div>
-          </form>
-        </section>
-      )}
+          ) : (
+            <div className="tt-goals-list">
+              {activePage.categories.map((cat, idx) => {
+                const theme = CATEGORY_THEMES[idx % CATEGORY_THEMES.length];
+                const isCollapsed = collapsedCats.has(cat.id);
+                const catDone = cat.items.filter((i) => i.done).length;
+                const catDescOpen = expandedCatDescs.has(cat.id);
 
-      {/* Active Page Categories & Checkmarks */}
-      {activePage ? (
-        <div className="wg-categories">
-          {activePage.categories.map((cat, idx) => {
-            const accent = CATEGORY_ACCENTS[idx % CATEGORY_ACCENTS.length];
-            const isCollapsed = collapsedCats.has(cat.id);
-            const catDone = cat.items.filter((i) => i.done).length;
-            const catTotal = cat.items.length;
+                return (
+                  <div
+                    key={cat.id}
+                    className="tt-goal-group"
+                    style={{
+                      backgroundColor: theme.bg,
+                      borderColor: theme.border,
+                      borderLeftColor: theme.accent,
+                    }}
+                  >
+                    <div className="tt-goal-group-head">
+                      <button
+                        type="button"
+                        className="tt-goal-group-toggle"
+                        style={{ color: theme.title }}
+                        onClick={() => toggleInSet(setCollapsedCats, cat.id)}
+                        aria-expanded={!isCollapsed}
+                      >
+                        {isCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                        <span className="tt-goal-group-title" style={{ color: theme.title }}>
+                          {cat.name}
+                        </span>
+                        <span className="tt-goal-group-count">
+                          {catDone}/{cat.items.length}
+                        </span>
+                      </button>
+                    </div>
 
-            return (
-              <section
-                key={cat.id}
-                className="wg-cat-card"
-                style={{
-                  borderColor: accent.border,
-                  background: `linear-gradient(180deg, ${accent.bg} 0%, var(--d-surface) 100%)`,
-                }}
-              >
-                <button
-                  type="button"
-                  className="wg-cat-header"
-                  onClick={() => toggleCategoryCollapse(cat.id)}
-                  aria-expanded={!isCollapsed}
-                >
-                  <div className="wg-cat-header-left">
-                    <span
-                      className="wg-cat-dot"
-                      style={{ backgroundColor: accent.dot }}
-                      aria-hidden="true"
-                    />
-                    <span className="wg-cat-name">{cat.name}</span>
-                  </div>
-                  <div className="wg-cat-header-right">
-                    <span
-                      className="wg-cat-count"
-                      style={{
-                        backgroundColor: accent.pillBg,
-                        color: accent.pillText,
-                      }}
-                    >
-                      {catDone}/{catTotal}
-                    </span>
-                    {isCollapsed ? (
-                      <ChevronRight size={16} className="wg-cat-chev" />
-                    ) : (
-                      <ChevronDown size={16} className="wg-cat-chev" />
-                    )}
-                  </div>
-                </button>
-
-                {!isCollapsed && (
-                  <div className="wg-cat-body">
-                    {cat.description && (
-                      <p className="wg-cat-desc">{cat.description}</p>
-                    )}
-
-                    <ul className="wg-goal-list">
-                      {cat.items.map((item) => {
-                        const detailsHidden = collapsedGoals.has(item.id);
-                        const hasDetails = Boolean(item.description || item.criteria);
-
-                        return (
-                          <li
-                            key={item.id}
-                            className={`wg-goal-item ${item.done ? 'is-done' : ''}`}
+                    {!isCollapsed && (
+                      <div className="tt-goal-group-items">
+                        {cat.description && (
+                          <button
+                            type="button"
+                            className={`wg-cat-desc ${catDescOpen ? 'is-open' : ''}`}
+                            onClick={() => toggleInSet(setExpandedCatDescs, cat.id)}
+                            aria-expanded={catDescOpen}
                           >
-                            <div className="wg-goal-row">
-                              <button
-                                type="button"
-                                className={`tt-goal-check wg-goal-check ${item.done ? 'is-checked' : ''}`}
-                                aria-label={
-                                  item.done
-                                    ? `Mark "${item.title}" incomplete`
-                                    : `Mark "${item.title}" complete`
-                                }
-                                onClick={() =>
-                                  onToggleItem(activePage.id, cat.id, item.id)
-                                }
-                              >
-                                {item.done && <Check size={13} strokeWidth={3} />}
-                              </button>
+                            {cat.description}
+                          </button>
+                        )}
 
-                              <button
-                                type="button"
-                                className="wg-goal-content"
-                                onClick={() => {
-                                  if (hasDetails) toggleGoalDetails(item.id);
-                                }}
-                              >
-                                <span className="wg-goal-title">{item.title}</span>
-                                {hasDetails && !detailsHidden && (
-                                  <div className="wg-goal-details">
-                                    {item.description && (
-                                      <p className="wg-goal-desc">{item.description}</p>
-                                    )}
-                                    {item.criteria && (
-                                      <div className="wg-goal-criteria">
-                                        <span className="wg-criteria-label">
-                                          To achieve:
-                                        </span>{' '}
-                                        <span>{item.criteria}</span>
-                                      </div>
-                                    )}
+                        {cat.items.map((item) => {
+                          const hasDetails = Boolean(item.description || item.criteria);
+                          const isOpen = expandedGoals.has(item.id);
+                          return (
+                            <div
+                              key={item.id}
+                              className={`tt-goal-item ${item.done ? 'is-done' : ''}`}
+                            >
+                              <div className="tt-goal-row">
+                                <button
+                                  type="button"
+                                  className={`tt-goal-check ${item.done ? 'is-checked' : ''}`}
+                                  onClick={() => onToggleItem(activePage.id, cat.id, item.id)}
+                                  aria-label={item.done ? 'Mark not done' : 'Mark done'}
+                                >
+                                  {item.done && <Check size={13} strokeWidth={3} />}
+                                </button>
+
+                                <div className="tt-goal-content">
+                                  <button
+                                    type="button"
+                                    className="tt-goal-text-btn"
+                                    onClick={() =>
+                                      hasDetails && toggleInSet(setExpandedGoals, item.id)
+                                    }
+                                    aria-expanded={hasDetails ? isOpen : undefined}
+                                  >
+                                    <span className="tt-goal-text">{item.title}</span>
+                                  </button>
+                                </div>
+
+                                {hasDetails && (
+                                  <div className="tt-goal-actions">
+                                    <button
+                                      type="button"
+                                      className={`tt-goal-icon-btn ${isOpen ? 'is-active' : ''}`}
+                                      onClick={() => toggleInSet(setExpandedGoals, item.id)}
+                                      aria-label={isOpen ? 'Hide details' : 'Show details'}
+                                      aria-expanded={isOpen}
+                                    >
+                                      <ChevronDown
+                                        size={16}
+                                        className={`wg-expand-chev ${isOpen ? 'is-open' : ''}`}
+                                      />
+                                    </button>
                                   </div>
                                 )}
-                                {hasDetails && detailsHidden && (
-                                  <span className="wg-goal-collapsed-hint">
-                                    Tap to show details
-                                  </span>
-                                )}
-                              </button>
+                              </div>
+
+                              {hasDetails && isOpen && (
+                                <div className="wg-goal-details">
+                                  {item.description && (
+                                    <p className="wg-goal-desc">{item.description}</p>
+                                  )}
+                                  {item.criteria && (
+                                    <div
+                                      className="wg-goal-criteria"
+                                      style={{ borderLeftColor: theme.accent }}
+                                    >
+                                      <span
+                                        className="wg-criteria-label"
+                                        style={{ color: theme.title }}
+                                      >
+                                        To achieve
+                                      </span>
+                                      <span>{item.criteria}</span>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                )}
-              </section>
-            );
-          })}
+                );
+              })}
+            </div>
+          )}
         </div>
-      ) : (
-        !composerOpen && (
-          <div className="wg-empty">
-            <Flag size={28} className="wg-empty-icon" />
-            <p className="wg-empty-title">No week goals yet</p>
-            <p className="wg-empty-sub">
-              Copy and paste your weekly goals and AI will turn them into
-              organized checkmarks with descriptions.
-            </p>
+
+        <div className="tt-goals-footer">
+          <div className="tt-goals-action-row">
+            {activePage ? (
+              <button
+                type="button"
+                className="tt-goals-action-btn is-draft"
+                onClick={() => openPaste({ kind: 'update', pageId: activePage.id })}
+              >
+                <RefreshCw size={15} />
+                <span>Update Week</span>
+              </button>
+            ) : null}
             <button
               type="button"
-              className="wg-submit-btn"
-              onClick={openNewImport}
+              className={`tt-goals-action-btn ${activePage ? '' : 'is-draft'}`}
+              onClick={() => openPaste({ kind: 'new' })}
             >
-              <Sparkles size={16} />
-              <span>Import Week Goals</span>
+              {activePage ? <Plus size={15} /> : <Sparkles size={15} />}
+              <span>New Week</span>
             </button>
           </div>
-        )
-      )}
+          {archivedWeeks.length > 0 && (
+            <button
+              type="button"
+              className="tt-goals-missed-btn"
+              onClick={() => setArchiveModalOpen(true)}
+            >
+              <Archive size={14} />
+              <span>Archived Weeks</span>
+              <span className="tt-goals-missed-count">{archivedWeeks.length}</span>
+            </button>
+          )}
+        </div>
+      </section>
 
-      {/* Page Actions Sheet */}
+      {/* Week options */}
       {pageMenuOpen && activePage && (
         <ActionSheet
           title={activePage.title}
-          subtitle={`${stats.done} of ${stats.total} goals completed`}
+          subtitle={`${stats.done} of ${stats.total} goals done`}
           actions={[
             {
-              label: 'Paste updated goals',
-              icon: <RefreshCw size={16} />,
-              onSelect: openReupload,
+              label: 'Update from pasted goals',
+              icon: <RefreshCw size={18} />,
+              onSelect: () => openPaste({ kind: 'update', pageId: activePage.id }),
             },
             {
-              label: 'Rename page',
-              icon: <Pencil size={16} />,
+              label: 'Rename week',
+              icon: <Pencil size={18} />,
               onSelect: () => {
                 setRenameDraft(activePage.title);
                 setRenaming(true);
               },
             },
             {
-              label: 'Delete page',
-              icon: <Trash2 size={16} />,
+              label: 'Archive week',
+              icon: <Archive size={18} />,
+              onSelect: () => onSetArchived(activePage.id, true),
+            },
+            {
+              label: 'Delete week',
+              icon: <Trash2 size={18} />,
               danger: true,
-              onSelect: () => {
-                onDeletePage(activePage.id);
-              },
+              onSelect: () => setConfirmDeleteId(activePage.id),
             },
           ]}
           onClose={() => setPageMenuOpen(false)}
         />
+      )}
+
+      {confirmDeletePage && (
+        <ActionSheet
+          title={`Delete "${confirmDeletePage.title}"?`}
+          subtitle="This can't be undone. Archive it instead to keep it."
+          actions={[
+            {
+              label: 'Delete permanently',
+              icon: <Trash2 size={18} />,
+              danger: true,
+              onSelect: () => onDeletePage(confirmDeletePage.id),
+            },
+          ]}
+          onClose={() => setConfirmDeleteId(null)}
+        />
+      )}
+
+      {/* Archived weeks */}
+      {archiveModalOpen && (
+        <div
+          className="tt-missed-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Archived weeks"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setArchiveModalOpen(false);
+          }}
+        >
+          <div className="tt-missed-modal">
+            <div className="tt-missed-modal-head">
+              <div className="tt-missed-modal-title-wrap">
+                <h2 className="tt-missed-modal-title">Archived Weeks</h2>
+                <span className="tt-missed-modal-sub">
+                  {archivedWeeks.length} {archivedWeeks.length === 1 ? 'week' : 'weeks'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="tt-goal-icon-btn"
+                onClick={() => setArchiveModalOpen(false)}
+                aria-label="Close archived weeks"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="tt-missed-modal-body">
+              {archivedWeeks.length === 0 ? (
+                <div className="tt-missed-empty">No archived weeks.</div>
+              ) : (
+                <div className="tt-missed-date-items">
+                  {archivedWeeks.map((p) => {
+                    const { done, total } = countPage(p);
+                    return (
+                      <div key={p.id} className="tt-missed-item">
+                        <div className="tt-missed-item-main">
+                          <span className="tt-missed-item-text">{p.title}</span>
+                          <div className="tt-missed-item-meta">
+                            <span className="tt-missed-day-pill">
+                              {done}/{total} done
+                            </span>
+                            <span className="tt-missed-day-pill">
+                              {formatShortDate(p.createdAtMs)}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="tt-missed-item-actions">
+                          <button
+                            type="button"
+                            className="tt-missed-action-btn is-add"
+                            onClick={() => {
+                              onSetArchived(p.id, false);
+                              setSelectedPageId(p.id);
+                              if (archivedWeeks.length <= 1) setArchiveModalOpen(false);
+                            }}
+                          >
+                            <ArchiveRestore size={13} />
+                            <span>Restore</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="tt-missed-action-btn is-archive"
+                            onClick={() => setConfirmDeleteId(p.id)}
+                          >
+                            <Trash2 size={13} />
+                            <span>Delete</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Paste composer — same full-screen feel as Draft Notes */}
+      {pasteMode && (
+        <div
+          className="tt-draft-fullscreen"
+          role="dialog"
+          aria-modal="true"
+          aria-label={pasteTargetTitle ? `Update ${pasteTargetTitle}` : 'New week goals'}
+        >
+          <div className="tt-draft-fullscreen-bar">
+            <button type="button" className="tt-goal-cancel-btn" onClick={closePaste}>
+              Cancel
+            </button>
+            <span className="tt-draft-fullscreen-title">
+              {pasteTargetTitle ? `Update · ${pasteTargetTitle}` : 'New Week'}
+            </span>
+            <button
+              type="button"
+              className="tt-polish-btn"
+              disabled={!pasteText.trim() || importing}
+              onClick={() => void handleSubmitPaste()}
+            >
+              <Sparkles size={14} />
+              <span>{importing ? 'Organizing...' : pasteTargetTitle ? 'Update' : 'Import'}</span>
+            </button>
+          </div>
+          {importError && (
+            <div className="tt-draft-fullscreen-err">
+              <div className="tt-polish-error">{importError}</div>
+            </div>
+          )}
+          <textarea
+            aria-label="Paste week goals"
+            className="tt-draft-fullscreen-textarea"
+            value={pasteText}
+            autoFocus
+            placeholder={
+              pasteTargetTitle
+                ? 'Paste your updated week goals. Checkmarks on matching goals are kept.'
+                : 'Paste your week goals from Google Docs. AI will organize them into categories with checkmarks.'
+            }
+            onChange={(e) => setPasteText(e.target.value)}
+          />
+        </div>
       )}
     </div>
   );

@@ -220,6 +220,7 @@ export const App: React.FC = () => {
     toggleWeekGoalItem,
     deleteWeekGoalPage,
     renameWeekGoalPage,
+    setWeekGoalPageArchived,
     renameCategory,
     renameSubcategory,
     setCategoryColor,
@@ -273,6 +274,7 @@ export const App: React.FC = () => {
             onToggleItem={toggleWeekGoalItem}
             onDeletePage={deleteWeekGoalPage}
             onRenamePage={renameWeekGoalPage}
+            onSetArchived={setWeekGoalPageArchived}
           />
         ) : (
           <MorningNotesPage

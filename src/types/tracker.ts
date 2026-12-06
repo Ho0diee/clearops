@@ -94,6 +94,7 @@ export interface WeekGoalPage {
   title: string;
   sourceUrl?: string;
   categories: WeekGoalCategory[];
+  archived?: boolean;
   createdAtMs: number;
   updatedAtMs: number;
 }
