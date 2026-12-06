@@ -1,6 +1,6 @@
 import { BlobNotFoundError, get } from '@vercel/blob';
 
-const LEGACY_SYNC_BLOB_PATH = 'intuition/universal-sync-v1.json';
+const LEGACY_SYNC_BLOB_PATH = 'intuition/universal-workspace-v1.json';
 
 function buildCorsHeaders(request: Request): Headers {
   const origin = request.headers.get('origin') || '*';

@@ -88,7 +88,7 @@ export interface OpsStoreContextValue {
 
 const OpsStoreContext = createContext<OpsStoreContextValue | null>(null);
 
-const LEGACY_IMPORTED_KEY = 'timetrack_legacy_ideas_checked_v1';
+const LEGACY_IMPORTED_KEY = 'timetrack_legacy_ideas_checked_v2';
 
 interface IdeasStoreProviderProps {
   ideas: IdeaItem[];
