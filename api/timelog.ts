@@ -136,6 +136,43 @@ export async function POST(request: Request): Promise<Response> {
       winning = incoming;
     }
 
+    // Anti-clobber guards for Ideas, Idea folders, and Week Goals:
+    // A stale tab/bundle without these fields (or an empty initial state) must never wipe them.
+    if (existing && winning !== existing) {
+      const existingIdeas = Array.isArray(existing.ideas) ? existing.ideas : [];
+      const winningIdeas = Array.isArray(winning.ideas) ? winning.ideas : null;
+      if (
+        existingIdeas.length > 0 &&
+        (winningIdeas === null || (existingIdeas.length >= 2 && winningIdeas.length === 0))
+      ) {
+        winning = { ...winning, ideas: existingIdeas };
+      }
+
+      const existingIdeaProjects = Array.isArray(existing.ideaProjects)
+        ? existing.ideaProjects
+        : [];
+      const winningIdeaProjects = Array.isArray(winning.ideaProjects)
+        ? winning.ideaProjects
+        : null;
+      if (
+        existingIdeaProjects.length > 0 &&
+        (winningIdeaProjects === null ||
+          (existingIdeaProjects.length >= 2 && winningIdeaProjects.length === 0))
+      ) {
+        winning = { ...winning, ideaProjects: existingIdeaProjects };
+      }
+
+      const existingWeekGoals = Array.isArray(existing.weekGoals) ? existing.weekGoals : [];
+      const winningWeekGoals = Array.isArray(winning.weekGoals) ? winning.weekGoals : null;
+      if (
+        existingWeekGoals.length > 0 &&
+        (winningWeekGoals === null ||
+          (existingWeekGoals.length >= 1 && winningWeekGoals.length === 0))
+      ) {
+        winning = { ...winning, weekGoals: existingWeekGoals };
+      }
+    }
+
     if (winning !== existing) {
       await writeRemoteState(winning);
     }
