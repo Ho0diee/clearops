@@ -1,3 +1,5 @@
+import type { IdeaItem } from './ideaSchema';
+
 export const DEFAULT_DATA_SHEET_ID = '1Jj6sw_Fx_uoIQrujC1PIPLXS8HItufKG24WvjO-JN18';
 export const DEFAULT_DATA_SHEET_URL =
   'https://docs.google.com/spreadsheets/d/1Jj6sw_Fx_uoIQrujC1PIPLXS8HItufKG24WvjO-JN18/edit?usp=drivesdk';
@@ -112,6 +114,8 @@ export interface TrackerState {
   dayGoals: Record<string, DayGoalItem[]>;
   weekGoals?: WeekGoalPage[];
   ignoredWeekDocTabIds?: string[];
+  ideas?: IdeaItem[];
+  ideaProjects?: string[];
   goalGroupColors: Record<string, string>;
   categoryColors: Record<string, string>;
   dismissedSeriesDates?: Record<string, string[]>;

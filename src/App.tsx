@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Flag, List, Target, Timer } from 'lucide-react';
+import { Flag, Lightbulb, List, Target, Timer } from 'lucide-react';
 import { useTrackerStore } from './hooks/useTrackerStore';
 import { useWakeLock } from './hooks/useWakeLock';
 import { TrackPage } from './components/TrackPage';
 import { TimelinePage } from './components/TimelinePage';
 import { MorningNotesPage, type MorningDayOffset } from './components/MorningNotesPage';
 import { WeekGoalsPage } from './components/WeekGoalsPage';
+import { IdeasHubView } from './features/ideas';
+import { IdeasStoreProvider } from './store/ideasAdapter';
 import { getLocalDateIso } from './utils/time';
 import { syncExistingPushSubscription } from './utils/pushClient';
 
-type PageTab = 'track' | 'timeline' | 'morning' | 'week';
+type PageTab = 'track' | 'timeline' | 'morning' | 'week' | 'ideas';
 
 function parseInitialRoute(): {
   tab: PageTab;
@@ -23,7 +25,9 @@ function parseInitialRoute(): {
     const dayParam = params.get('day');
     const dateParam = params.get('date');
     const tab: PageTab =
-      tabParam === 'week'
+      tabParam === 'ideas'
+        ? 'ideas'
+        : tabParam === 'week'
         ? 'week'
         : tabParam === 'morning' || tabParam === 'goals'
         ? 'morning'
@@ -229,6 +233,7 @@ export const App: React.FC = () => {
     deleteWeekGoalPage,
     renameWeekGoalPage,
     setWeekGoalPageArchived,
+    updateIdeasData,
     renameCategory,
     renameSubcategory,
     setCategoryColor,
@@ -275,6 +280,17 @@ export const App: React.FC = () => {
             onRenameSubcategory={renameSubcategory}
             onSetCategoryColor={setCategoryColor}
           />
+        ) : page === 'ideas' ? (
+          <div className="notes-page-wrap">
+            <IdeasStoreProvider
+              ideas={state.ideas ?? []}
+              projects={state.ideaProjects ?? []}
+              onUpdateIdeasData={updateIdeasData}
+              onAddToDayGoals={(dateIso, title) => addDayGoals(dateIso, [title])}
+            >
+              <IdeasHubView />
+            </IdeasStoreProvider>
+          </div>
         ) : page === 'week' ? (
           <WeekGoalsPage
             pages={state.weekGoals ?? []}
@@ -358,6 +374,14 @@ export const App: React.FC = () => {
           >
             <Flag size={20} />
             <span>Week</span>
+          </button>
+          <button
+            type="button"
+            className={`tt-tab ${page === 'ideas' ? 'is-active' : ''}`}
+            onClick={() => setPage('ideas')}
+          >
+            <Lightbulb size={20} />
+            <span>Ideas</span>
           </button>
         </div>
       </nav>

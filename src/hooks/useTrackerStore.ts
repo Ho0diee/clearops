@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { IdeaItem } from '../types/ideaSchema';
 import {
   DEFAULT_CATEGORIES_SHEET_URL,
   DEFAULT_DATA_SHEET_URL,
@@ -261,6 +262,17 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     ? raw.ignoredWeekDocTabIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
     : [];
 
+  const ideas: IdeaItem[] = Array.isArray(raw.ideas)
+    ? (raw.ideas.filter(
+        (it): it is IdeaItem =>
+          Boolean(it && typeof it === 'object' && typeof (it as IdeaItem).id === 'string')
+      ) as IdeaItem[])
+    : [];
+
+  const ideaProjects: string[] = Array.isArray(raw.ideaProjects)
+    ? raw.ideaProjects.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+    : [];
+
   const dismissedSeriesDates: Record<string, string[]> = {};
   if (raw.dismissedSeriesDates && typeof raw.dismissedSeriesDates === 'object') {
     for (const [d, list] of Object.entries(raw.dismissedSeriesDates)) {
@@ -307,6 +319,8 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     dayGoals: backfillMissingSeriesGroups(dayGoals),
     weekGoals,
     ignoredWeekDocTabIds,
+    ideas,
+    ideaProjects,
     goalGroupColors,
     categoryColors,
     dismissedSeriesDates,
@@ -2996,6 +3010,30 @@ export function useTrackerStore() {
     [updateState, scheduleWeekDocPush]
   );
 
+  const updateIdeasData = useCallback(
+    (
+      updater: (prev: { ideas: IdeaItem[]; projects: string[] }) => {
+        ideas: IdeaItem[];
+        projects: string[];
+      }
+    ) => {
+      const nowMs = Date.now();
+      updateState((prev) => {
+        const next = updater({
+          ideas: prev.ideas || [],
+          projects: prev.ideaProjects || [],
+        });
+        return {
+          ...prev,
+          ideas: next.ideas,
+          ideaProjects: next.projects,
+          updatedAtMs: nowMs,
+        };
+      }, true);
+    },
+    [updateState]
+  );
+
   return {
     state,
     categoriesLoading,
@@ -3040,6 +3078,7 @@ export function useTrackerStore() {
     deleteWeekGoalPage,
     renameWeekGoalPage,
     setWeekGoalPageArchived,
+    updateIdeasData,
     renameCategory,
     renameSubcategory,
     setCategoryColor,
