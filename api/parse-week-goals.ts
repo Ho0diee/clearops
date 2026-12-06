@@ -171,12 +171,14 @@ export function parseWeekGoalsOutput(rawText: string, fallbackTitle = 'Week Goal
   const categories: ParsedWeekGoalCategory[] = [];
   let currentCat: ParsedWeekGoalCategory | null = null;
   let currentGoal: ParsedWeekGoalItem | null = null;
+  let activeField: 'cat_desc' | 'desc' | 'criteria' | null = null;
 
   const ensureCategory = (name: string) => {
     const cat: ParsedWeekGoalCategory = { name: name.trim() || 'General', items: [] };
     categories.push(cat);
     currentCat = cat;
     currentGoal = null;
+    activeField = null;
   };
 
   for (const rawLine of cleaned.split(/\r?\n/)) {
@@ -186,6 +188,7 @@ export function parseWeekGoalsOutput(rawText: string, fallbackTitle = 'Week Goal
     if (/^TITLE:\s*/i.test(line)) {
       const t = line.replace(/^TITLE:\s*/i, '').trim();
       if (t) title = t;
+      activeField = null;
       continue;
     }
 
@@ -197,9 +200,10 @@ export function parseWeekGoalsOutput(rawText: string, fallbackTitle = 'Week Goal
 
     if (/^CAT_DESC:\s*/i.test(line)) {
       const desc = line.replace(/^CAT_DESC:\s*/i, '').trim();
+      activeField = 'cat_desc';
       if (currentCat && desc && !/^none$/i.test(desc)) {
         currentCat.description = currentCat.description
-          ? `${currentCat.description} ${desc}`
+          ? `${currentCat.description}\n\n${desc}`
           : desc;
       }
       continue;
@@ -211,14 +215,16 @@ export function parseWeekGoalsOutput(rawText: string, fallbackTitle = 'Week Goal
       if (!currentCat) ensureCategory('General');
       currentGoal = { title: goalTitle };
       currentCat!.items.push(currentGoal);
+      activeField = null;
       continue;
     }
 
     if (/^DESC:\s*/i.test(line)) {
       const desc = line.replace(/^DESC:\s*/i, '').trim();
+      activeField = 'desc';
       if (currentGoal && desc && !/^none$/i.test(desc)) {
         currentGoal.description = currentGoal.description
-          ? `${currentGoal.description} ${desc}`
+          ? `${currentGoal.description}\n\n${desc}`
           : desc;
       }
       continue;
@@ -226,12 +232,28 @@ export function parseWeekGoalsOutput(rawText: string, fallbackTitle = 'Week Goal
 
     if (/^CRITERIA:\s*/i.test(line)) {
       const crit = line.replace(/^CRITERIA:\s*/i, '').trim();
+      activeField = 'criteria';
       if (currentGoal && crit && !/^none$/i.test(crit)) {
         currentGoal.criteria = currentGoal.criteria
-          ? `${currentGoal.criteria} ${crit}`
+          ? `${currentGoal.criteria}\n\n${crit}`
           : crit;
       }
       continue;
+    }
+
+    // Preserve multi-line / multi-paragraph verbatim continuations
+    if (activeField === 'cat_desc' && currentCat) {
+      currentCat.description = currentCat.description
+        ? `${currentCat.description}\n\n${line}`
+        : line;
+    } else if (activeField === 'desc' && currentGoal) {
+      currentGoal.description = currentGoal.description
+        ? `${currentGoal.description}\n\n${line}`
+        : line;
+    } else if (activeField === 'criteria' && currentGoal) {
+      currentGoal.criteria = currentGoal.criteria
+        ? `${currentGoal.criteria}\n\n${line}`
+        : line;
     }
   }
 
@@ -286,15 +308,17 @@ export async function POST(request: Request): Promise<Response> {
         : 'Week Goals';
 
     const prompt = [
-      'You are structuring a user\'s weekly goals Google Doc into clean, checkable goals organized by category.',
+      'You are ONLY splitting and placing a user\'s weekly goals document into structured fields. DO NOT rewrite, edit, summarize, shorten, fix grammar, or rephrase ANY of the user\'s text.',
       'Rules:',
-      '- Preserve the document\'s overall week title on a line starting with: TITLE: <title>',
-      '- Preserve each category using a line starting with: ===CATEGORY: <clean category name without "Category 1:" prefix>',
-      '- If a category has an intro/purpose paragraph, summarize it concisely (1-2 sentences) on: CAT_DESC: <summary>',
-      '- For each real goal in that category, output:',
-      '  ---GOAL: <crisp, actionable goal title, 4-16 words>',
-      '  DESC: <clear, warm 1-3 sentence summary of the user\'s reasoning, motivation, and key details — keep their voice and specific book/tool names>',
-      '  CRITERIA: <concise "How to achieve / pass" rule if the doc states one (e.g. "Listen 8:00-8:45 PM daily" or "10 PM bedtime, 6:30 AM wake on weekdays"); omit this line if none is stated>',
+      '- Copy the user\'s EXACT words verbatim into each field. Only remove decorative divider lines (like "____") and numbering labels (like "Category 1:", "Routine Goal 1:").',
+      '- Week title line: TITLE: <exact title from the document>',
+      '- Category header line: ===CATEGORY: <exact category name without "Category N:">',
+      '- Category intro/description (if present): CAT_DESC: <exact verbatim paragraph(s) from the document — do NOT summarize>',
+      '- For each non-empty goal in that category:',
+      '  ---GOAL: <exact goal statement/headline from the document>',
+      '  DESC: <exact verbatim description/reasoning paragraph(s) from the document — copy word-for-word, keeping every sentence, spelling, and punctuation as written; omit if there is no description>',
+      '  CRITERIA: <exact verbatim achievement/pass sentence(s) from the document (e.g. sentences starting with "To achieve this...", "The bedtime to achieve this...", "You achieve this goal if..."); copy word-for-word without editing; omit if none is stated>',
+      '- If a description or criteria has multiple paragraphs, prefix each paragraph with DESC: (or CRITERIA: / CAT_DESC:).',
       '- Skip empty/blank placeholder goals (for example "Introspection Goal 3" with no text after it).',
       '- Output ONLY lines using those exact prefixes (TITLE:, ===CATEGORY:, CAT_DESC:, ---GOAL:, DESC:, CRITERIA:). No markdown bolding, no code fences, no extra commentary.',
       '',
@@ -306,7 +330,7 @@ export async function POST(request: Request): Promise<Response> {
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash',
       contents: prompt,
-      config: { temperature: 0.2 },
+      config: { temperature: 0 },
     });
 
     const parsed = parseWeekGoalsOutput(response.text ?? '', fallbackTitle);

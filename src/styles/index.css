@@ -5030,6 +5030,7 @@ html.is-dark-screen {
 .wg-cat-desc.is-open {
   -webkit-line-clamp: unset;
   color: var(--d-ink-2);
+  white-space: pre-line;
 }
 
 .wg-expand-chev {
@@ -5055,6 +5056,7 @@ html.is-dark-screen {
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--d-ink-2);
+  white-space: pre-line;
 }
 
 .wg-goal-criteria {
@@ -5068,6 +5070,7 @@ html.is-dark-screen {
   font-size: 13px;
   line-height: 1.45;
   color: var(--d-ink);
+  white-space: pre-line;
 }
 
 .wg-criteria-label {
