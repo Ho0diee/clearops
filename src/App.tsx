@@ -68,7 +68,7 @@ export const App: React.FC = () => {
     const vv = window.visualViewport;
     let closeTimer: number | null = null;
     let centerTimer: number | null = null;
-    let baselineHeight = window.innerHeight;
+    let maxHeight = Math.max(window.innerHeight, vv?.height ?? 0);
 
     const isEditableElement = (el: Element | null): el is HTMLElement => {
       if (!(el instanceof HTMLElement)) return false;
@@ -83,18 +83,14 @@ export const App: React.FC = () => {
     };
 
     const isKeyboardVisiblyOpen = () => {
-      const vvShrank = vv ? vv.height < window.innerHeight - 110 : false;
-      const winShrank = baselineHeight > 0 && window.innerHeight < baselineHeight - 110;
-      return vvShrank || winShrank;
+      const currentH = Math.min(window.innerHeight, vv?.height ?? window.innerHeight);
+      if (window.innerHeight > maxHeight) maxHeight = window.innerHeight;
+      if (vv && vv.height > maxHeight) maxHeight = vv.height;
+      return maxHeight > 0 && currentH < maxHeight - 110;
     };
 
     const syncKeyboardState = () => {
-      const focusedEditable = isEditableElement(document.activeElement);
-      if (!focusedEditable && window.innerHeight > baselineHeight) {
-        baselineHeight = window.innerHeight;
-      }
-
-      if (focusedEditable || isKeyboardVisiblyOpen()) {
+      if (isKeyboardVisiblyOpen()) {
         if (closeTimer !== null) {
           window.clearTimeout(closeTimer);
           closeTimer = null;
@@ -103,17 +99,17 @@ export const App: React.FC = () => {
         return;
       }
 
-      // Keyboard finished closing: wait briefly so iOS animation completes before showing bottom bar once
       if (closeTimer !== null) window.clearTimeout(closeTimer);
       closeTimer = window.setTimeout(() => {
         closeTimer = null;
-        if (!isEditableElement(document.activeElement) && !isKeyboardVisiblyOpen()) {
+        if (!isKeyboardVisiblyOpen()) {
           root.classList.remove('is-kb-open');
         }
-      }, 120);
+      }, 80);
     };
 
     const centerFocusedInput = () => {
+      if (!isKeyboardVisiblyOpen()) return;
       const active = document.activeElement;
       if (!isEditableElement(active)) return;
       const scroller = active.closest('.tt-main') as HTMLElement | null;
@@ -134,8 +130,9 @@ export const App: React.FC = () => {
       if (centerTimer !== null) window.clearTimeout(centerTimer);
       centerTimer = window.setTimeout(() => {
         centerTimer = null;
+        syncKeyboardState();
         centerFocusedInput();
-      }, 220);
+      }, 240);
     };
 
     const handleFocusOut = () => {
@@ -143,17 +140,22 @@ export const App: React.FC = () => {
         window.clearTimeout(centerTimer);
         centerTimer = null;
       }
-      // Delay slightly so switching between two inputs doesn't flicker the bottom bar
       if (closeTimer !== null) window.clearTimeout(closeTimer);
       closeTimer = window.setTimeout(() => {
         closeTimer = null;
         syncKeyboardState();
-      }, 260);
+      }, 220);
+    };
+
+    const handleOrientation = () => {
+      maxHeight = Math.max(window.innerHeight, vv?.height ?? 0);
+      syncKeyboardState();
     };
 
     syncKeyboardState();
     vv?.addEventListener('resize', syncKeyboardState);
     window.addEventListener('resize', syncKeyboardState);
+    window.addEventListener('orientationchange', handleOrientation);
     document.addEventListener('focusin', handleFocusIn);
     document.addEventListener('focusout', handleFocusOut);
 
@@ -162,6 +164,7 @@ export const App: React.FC = () => {
       if (centerTimer !== null) window.clearTimeout(centerTimer);
       vv?.removeEventListener('resize', syncKeyboardState);
       window.removeEventListener('resize', syncKeyboardState);
+      window.removeEventListener('orientationchange', handleOrientation);
       document.removeEventListener('focusin', handleFocusIn);
       document.removeEventListener('focusout', handleFocusOut);
       root.classList.remove('is-kb-open');
