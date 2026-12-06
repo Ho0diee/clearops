@@ -6,8 +6,7 @@ import { TrackPage } from './components/TrackPage';
 import { TimelinePage } from './components/TimelinePage';
 import { MorningNotesPage, type MorningDayOffset } from './components/MorningNotesPage';
 import { WeekGoalsPage } from './components/WeekGoalsPage';
-import { IdeasHubView } from './features/ideas';
-import { IdeasStoreProvider } from './store/ideasAdapter';
+import { IdeasPage } from './components/IdeasPage';
 import { getLocalDateIso } from './utils/time';
 import { syncExistingPushSubscription } from './utils/pushClient';
 
@@ -281,16 +280,12 @@ export const App: React.FC = () => {
             onSetCategoryColor={setCategoryColor}
           />
         ) : page === 'ideas' ? (
-          <div className="notes-page-wrap">
-            <IdeasStoreProvider
-              ideas={state.ideas ?? []}
-              projects={state.ideaProjects ?? []}
-              onUpdateIdeasData={updateIdeasData}
-              onAddToDayGoals={(dateIso, title) => addDayGoals(dateIso, [title])}
-            >
-              <IdeasHubView />
-            </IdeasStoreProvider>
-          </div>
+          <IdeasPage
+            ideas={state.ideas ?? []}
+            projects={state.ideaProjects ?? []}
+            onUpdateIdeasData={updateIdeasData}
+            onAddToDay={(dateIso, title) => addDayGoals(dateIso, [title])}
+          />
         ) : page === 'week' ? (
           <WeekGoalsPage
             pages={state.weekGoals ?? []}
