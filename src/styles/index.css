@@ -5084,8 +5084,14 @@ html.is-dark-screen {
   text-transform: uppercase;
 }
 
-.tt-goal-item.is-done .wg-goal-details {
-  opacity: 0.6;
+.wg-page .tt-goal-item.is-done .tt-goal-text {
+  text-decoration: none;
+  color: var(--d-ink);
+}
+
+.wg-page .tt-goal-item.is-done .tt-goal-check,
+.wg-page .tt-goal-item.is-done .wg-goal-details {
+  opacity: 1;
 }
 
 @keyframes wg-fade-in {
