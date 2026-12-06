@@ -193,6 +193,8 @@ export const App: React.FC = () => {
 
   const {
     state,
+    weekDocSyncStatus,
+    weekDocSyncError,
     startTimer,
     stopTimer,
     updateActiveFields,
@@ -218,6 +220,12 @@ export const App: React.FC = () => {
     setDayGoalGroupColor,
     upsertWeekGoalPage,
     toggleWeekGoalItem,
+    addWeekGoalItem,
+    updateWeekGoalItem,
+    deleteWeekGoalItem,
+    addWeekGoalCategory,
+    syncWeekGoalsFromDoc,
+    pushWeekGoalPageToDoc,
     deleteWeekGoalPage,
     renameWeekGoalPage,
     setWeekGoalPageArchived,
@@ -270,8 +278,16 @@ export const App: React.FC = () => {
         ) : page === 'week' ? (
           <WeekGoalsPage
             pages={state.weekGoals ?? []}
+            docSyncStatus={weekDocSyncStatus}
+            docSyncError={weekDocSyncError}
             onUpsertPage={upsertWeekGoalPage}
             onToggleItem={toggleWeekGoalItem}
+            onAddItem={addWeekGoalItem}
+            onUpdateItem={updateWeekGoalItem}
+            onDeleteItem={deleteWeekGoalItem}
+            onAddCategory={addWeekGoalCategory}
+            onSyncFromDoc={syncWeekGoalsFromDoc}
+            onPushToDoc={pushWeekGoalPageToDoc}
             onDeletePage={deleteWeekGoalPage}
             onRenamePage={renameWeekGoalPage}
             onSetArchived={setWeekGoalPageArchived}

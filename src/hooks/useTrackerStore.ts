@@ -241,6 +241,14 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
           typeof rawPage.sourceUrl === 'string' && rawPage.sourceUrl.trim()
             ? rawPage.sourceUrl.trim()
             : undefined,
+        docTabId:
+          typeof rawPage.docTabId === 'string' && rawPage.docTabId.trim()
+            ? rawPage.docTabId.trim()
+            : undefined,
+        docTextHash:
+          typeof rawPage.docTextHash === 'string' && rawPage.docTextHash.trim()
+            ? rawPage.docTextHash.trim()
+            : undefined,
         categories: categoriesList,
         archived: rawPage.archived === true ? true : undefined,
         createdAtMs: typeof rawPage.createdAtMs === 'number' ? rawPage.createdAtMs : 0,
@@ -248,6 +256,10 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
       });
     }
   }
+
+  const ignoredWeekDocTabIds: string[] = Array.isArray(raw.ignoredWeekDocTabIds)
+    ? raw.ignoredWeekDocTabIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    : [];
 
   const dismissedSeriesDates: Record<string, string[]> = {};
   if (raw.dismissedSeriesDates && typeof raw.dismissedSeriesDates === 'object') {
@@ -294,6 +306,7 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     morningNotes,
     dayGoals: backfillMissingSeriesGroups(dayGoals),
     weekGoals,
+    ignoredWeekDocTabIds,
     goalGroupColors,
     categoryColors,
     dismissedSeriesDates,
@@ -566,6 +579,8 @@ export function useTrackerStore() {
   const [sheetSyncStatus, setSheetSyncStatus] = useState<SheetSyncStatus>('idle');
   const [sheetSyncError, setSheetSyncError] = useState<string | null>(null);
   const [lastDataSyncMs, setLastDataSyncMs] = useState<number | null>(null);
+  const [weekDocSyncStatus, setWeekDocSyncStatus] = useState<SheetSyncStatus>('idle');
+  const [weekDocSyncError, setWeekDocSyncError] = useState<string | null>(null);
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -579,6 +594,8 @@ export function useTrackerStore() {
   const lastCloudPullMsRef = useRef(0);
   const pushTimerRef = useRef<number | null>(null);
   const sheetSyncTimersRef = useRef<Record<string, number>>({});
+  const weekDocPushTimersRef = useRef<Record<string, number>>({});
+  const weekDocSyncingRef = useRef(false);
 
   const pushToCloud = useCallback(async (snapshot: TrackerState) => {
     try {
@@ -2458,6 +2475,8 @@ export function useTrackerStore() {
           id: pageId,
           title: cleanTitle,
           sourceUrl: cleanUrl ?? existingPage?.sourceUrl,
+          docTabId: existingPage?.docTabId,
+          docTextHash: existingPage?.docTextHash,
           categories: nextCategories,
           archived: existingPage?.archived,
           createdAtMs: existingPage?.createdAtMs || nowMs,
@@ -2515,16 +2534,405 @@ export function useTrackerStore() {
     [updateState]
   );
 
+  const pushWeekGoalPageToDoc = useCallback(
+    async (pageId: string): Promise<boolean> => {
+      const page = (stateRef.current.weekGoals || []).find((p) => p.id === pageId);
+      if (!page) return false;
+
+      setWeekDocSyncStatus('syncing');
+      setWeekDocSyncError(null);
+      try {
+        const resp = await fetch('/api/week-goals/push', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tabId: page.docTabId,
+            page: {
+              title: page.title,
+              categories: page.categories.map((c) => ({
+                name: c.name,
+                description: c.description,
+                items: c.items.map((it) => ({
+                  title: it.title,
+                  description: it.description,
+                  criteria: it.criteria,
+                })),
+              })),
+            },
+          }),
+        });
+        const data = (await resp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          needsAuth?: boolean;
+          tabId?: string;
+          textHash?: string;
+          error?: string;
+        };
+
+        if (!resp.ok || !data.ok) {
+          if (data.needsAuth || resp.status === 401) {
+            setWeekDocSyncStatus('needs-auth');
+            setWeekDocSyncError(data.error || 'Reconnect Google to sync with Google Docs.');
+            return false;
+          }
+          throw new Error(data.error || `Google Doc sync failed (${resp.status})`);
+        }
+
+        if (data.tabId || data.textHash) {
+          updateState((prev) => {
+            const existing = prev.weekGoals || [];
+            const nextPages = existing.map((p) =>
+              p.id === pageId
+                ? {
+                    ...p,
+                    docTabId: data.tabId || p.docTabId,
+                    docTextHash: data.textHash || p.docTextHash,
+                  }
+                : p
+            );
+            return { ...prev, weekGoals: nextPages };
+          }, true);
+        }
+
+        setWeekDocSyncStatus('synced');
+        return true;
+      } catch (err) {
+        setWeekDocSyncStatus('error');
+        setWeekDocSyncError(
+          err instanceof Error ? err.message : 'Failed to update Google Doc.'
+        );
+        return false;
+      }
+    },
+    [updateState]
+  );
+
+  const scheduleWeekDocPush = useCallback(
+    (pageId: string) => {
+      const existing = weekDocPushTimersRef.current[pageId];
+      if (existing) window.clearTimeout(existing);
+      weekDocPushTimersRef.current[pageId] = window.setTimeout(() => {
+        delete weekDocPushTimersRef.current[pageId];
+        void pushWeekGoalPageToDoc(pageId);
+      }, 650);
+    },
+    [pushWeekGoalPageToDoc]
+  );
+
+  const syncWeekGoalsFromDoc = useCallback(
+    async (options?: { silent?: boolean }): Promise<boolean> => {
+      if (weekDocSyncingRef.current) return false;
+      weekDocSyncingRef.current = true;
+      if (!options?.silent) {
+        setWeekDocSyncStatus('syncing');
+        setWeekDocSyncError(null);
+      }
+
+      try {
+        const snap = stateRef.current;
+        const knownTabHashes: Record<string, string> = {};
+        for (const p of snap.weekGoals || []) {
+          if (p.docTabId && p.docTextHash) {
+            knownTabHashes[p.docTabId] = p.docTextHash;
+          }
+        }
+
+        const resp = await fetch('/api/week-goals/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            knownTabHashes,
+            ignoredTabIds: snap.ignoredWeekDocTabIds || [],
+          }),
+        });
+
+        const data = (await resp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          needsAuth?: boolean;
+          error?: string;
+          tabs?: Array<{
+            tabId: string;
+            tabTitle: string;
+            textHash: string;
+            unchanged: boolean;
+            page?: {
+              title: string;
+              categories: Array<{
+                name: string;
+                description?: string;
+                items: Array<{ title: string; description?: string; criteria?: string }>;
+              }>;
+            };
+          }>;
+        };
+
+        if (!resp.ok || !data.ok) {
+          if (data.needsAuth || resp.status === 401) {
+            setWeekDocSyncStatus('needs-auth');
+            setWeekDocSyncError(data.error || 'Reconnect Google to sync with Google Docs.');
+            return false;
+          }
+          throw new Error(data.error || `Google Doc sync failed (${resp.status})`);
+        }
+
+        const incomingTabs = data.tabs || [];
+        const changedTabs = incomingTabs.filter((t) => !t.unchanged && t.page);
+
+        if (changedTabs.length > 0) {
+          const nowMs = Date.now();
+          updateState((prev) => {
+            const nextPages = [...(prev.weekGoals || [])];
+            let orderOffset = 0;
+
+            for (const tab of changedTabs) {
+              if (!tab.page) continue;
+              const matchIdx = nextPages.findIndex(
+                (p) =>
+                  p.docTabId === tab.tabId ||
+                  (!p.docTabId &&
+                    p.title.trim().toLowerCase() === tab.page!.title.trim().toLowerCase())
+              );
+              const existingPage = matchIdx >= 0 ? nextPages[matchIdx] : undefined;
+
+              const prevDoneByTitle = new Map<string, boolean>();
+              if (existingPage) {
+                for (const cat of existingPage.categories) {
+                  for (const it of cat.items) {
+                    prevDoneByTitle.set(it.title.trim().toLowerCase(), it.done);
+                  }
+                }
+              }
+
+              const nextCategories: WeekGoalCategory[] = tab.page.categories
+                .map((cat) => ({
+                  id: `wc_${makeGoalId().slice(3)}`,
+                  name: cat.name.trim() || 'General',
+                  description: cat.description?.trim() || undefined,
+                  items: cat.items
+                    .filter((it) => it.title && it.title.trim().length > 0)
+                    .map((it) => {
+                      const t = it.title.trim();
+                      return {
+                        id: `wg_${makeGoalId().slice(3)}`,
+                        title: t,
+                        description: it.description?.trim() || undefined,
+                        criteria: it.criteria?.trim() || undefined,
+                        done: prevDoneByTitle.get(t.toLowerCase()) ?? false,
+                        createdAtMs: nowMs,
+                      };
+                    }),
+                }))
+                .filter((cat) => cat.items.length > 0);
+
+              if (nextCategories.length === 0) continue;
+
+              const merged: WeekGoalPage = {
+                id: existingPage?.id || `wp_${makeGoalId().slice(3)}`,
+                title: tab.page.title.trim() || tab.tabTitle || 'Week Goals',
+                docTabId: tab.tabId,
+                docTextHash: tab.textHash,
+                sourceUrl: existingPage?.sourceUrl,
+                categories: nextCategories,
+                archived: existingPage?.archived,
+                createdAtMs: existingPage?.createdAtMs || nowMs + orderOffset++,
+                updatedAtMs: nowMs,
+              };
+
+              if (matchIdx >= 0) {
+                nextPages[matchIdx] = merged;
+              } else {
+                nextPages.push(merged);
+              }
+            }
+
+            return {
+              ...prev,
+              weekGoals: nextPages,
+              updatedAtMs: nowMs,
+            };
+          }, true);
+        }
+
+        setWeekDocSyncStatus('synced');
+        setWeekDocSyncError(null);
+        return true;
+      } catch (err) {
+        if (!options?.silent) {
+          setWeekDocSyncStatus('error');
+          setWeekDocSyncError(
+            err instanceof Error ? err.message : 'Failed to sync Google Doc.'
+          );
+        }
+        return false;
+      } finally {
+        weekDocSyncingRef.current = false;
+      }
+    },
+    [updateState]
+  );
+
+  const addWeekGoalItem = useCallback(
+    (
+      pageId: string,
+      categoryId: string,
+      item: { title: string; description?: string; criteria?: string }
+    ) => {
+      const cleanTitle = item.title.trim();
+      if (!cleanTitle) return;
+      const nowMs = Date.now();
+      updateState((prev) => {
+        const existingPages = prev.weekGoals || [];
+        let changed = false;
+        const nextPages = existingPages.map((page) => {
+          if (page.id !== pageId) return page;
+          return {
+            ...page,
+            updatedAtMs: nowMs,
+            categories: page.categories.map((cat) => {
+              if (cat.id !== categoryId) return cat;
+              changed = true;
+              return {
+                ...cat,
+                items: [
+                  ...cat.items,
+                  {
+                    id: `wg_${makeGoalId().slice(3)}`,
+                    title: cleanTitle,
+                    description: item.description?.trim() || undefined,
+                    criteria: item.criteria?.trim() || undefined,
+                    done: false,
+                    createdAtMs: nowMs,
+                  },
+                ],
+              };
+            }),
+          };
+        });
+        if (!changed) return prev;
+        return { ...prev, weekGoals: nextPages, updatedAtMs: nowMs };
+      }, true);
+      scheduleWeekDocPush(pageId);
+    },
+    [updateState, scheduleWeekDocPush]
+  );
+
+  const updateWeekGoalItem = useCallback(
+    (
+      pageId: string,
+      categoryId: string,
+      itemId: string,
+      patch: { title: string; description?: string; criteria?: string }
+    ) => {
+      const cleanTitle = patch.title.trim();
+      if (!cleanTitle) return;
+      const nowMs = Date.now();
+      updateState((prev) => {
+        const existingPages = prev.weekGoals || [];
+        let changed = false;
+        const nextPages = existingPages.map((page) => {
+          if (page.id !== pageId) return page;
+          return {
+            ...page,
+            updatedAtMs: nowMs,
+            categories: page.categories.map((cat) => {
+              if (cat.id !== categoryId) return cat;
+              return {
+                ...cat,
+                items: cat.items.map((it) => {
+                  if (it.id !== itemId) return it;
+                  changed = true;
+                  return {
+                    ...it,
+                    title: cleanTitle,
+                    description: patch.description?.trim() || undefined,
+                    criteria: patch.criteria?.trim() || undefined,
+                  };
+                }),
+              };
+            }),
+          };
+        });
+        if (!changed) return prev;
+        return { ...prev, weekGoals: nextPages, updatedAtMs: nowMs };
+      }, true);
+      scheduleWeekDocPush(pageId);
+    },
+    [updateState, scheduleWeekDocPush]
+  );
+
+  const deleteWeekGoalItem = useCallback(
+    (pageId: string, categoryId: string, itemId: string) => {
+      const nowMs = Date.now();
+      updateState((prev) => {
+        const existingPages = prev.weekGoals || [];
+        let changed = false;
+        const nextPages = existingPages.map((page) => {
+          if (page.id !== pageId) return page;
+          return {
+            ...page,
+            updatedAtMs: nowMs,
+            categories: page.categories
+              .map((cat) => {
+                if (cat.id !== categoryId) return cat;
+                const nextItems = cat.items.filter((it) => it.id !== itemId);
+                if (nextItems.length !== cat.items.length) changed = true;
+                return { ...cat, items: nextItems };
+              })
+              .filter((cat) => cat.items.length > 0),
+          };
+        });
+        if (!changed) return prev;
+        return { ...prev, weekGoals: nextPages, updatedAtMs: nowMs };
+      }, true);
+      scheduleWeekDocPush(pageId);
+    },
+    [updateState, scheduleWeekDocPush]
+  );
+
+  const addWeekGoalCategory = useCallback(
+    (pageId: string, name: string, description?: string) => {
+      const cleanName = name.trim();
+      if (!cleanName) return;
+      const nowMs = Date.now();
+      updateState((prev) => {
+        const existingPages = prev.weekGoals || [];
+        const nextPages = existingPages.map((page) => {
+          if (page.id !== pageId) return page;
+          return {
+            ...page,
+            updatedAtMs: nowMs,
+            categories: [
+              ...page.categories,
+              {
+                id: `wc_${makeGoalId().slice(3)}`,
+                name: cleanName,
+                description: description?.trim() || undefined,
+                items: [],
+              },
+            ],
+          };
+        });
+        return { ...prev, weekGoals: nextPages, updatedAtMs: nowMs };
+      }, true);
+      scheduleWeekDocPush(pageId);
+    },
+    [updateState, scheduleWeekDocPush]
+  );
+
   const deleteWeekGoalPage = useCallback(
     (pageId: string) => {
       const nowMs = Date.now();
       updateState((prev) => {
         const existingPages = prev.weekGoals || [];
+        const removed = existingPages.find((p) => p.id === pageId);
         const filtered = existingPages.filter((p) => p.id !== pageId);
         if (filtered.length === existingPages.length) return prev;
+        const nextIgnored = new Set(prev.ignoredWeekDocTabIds || []);
+        if (removed?.docTabId) nextIgnored.add(removed.docTabId);
         return {
           ...prev,
           weekGoals: filtered,
+          ignoredWeekDocTabIds: Array.from(nextIgnored),
           updatedAtMs: nowMs,
         };
       }, true);
@@ -2568,8 +2976,9 @@ export function useTrackerStore() {
           updatedAtMs: nowMs,
         };
       }, true);
+      scheduleWeekDocPush(pageId);
     },
-    [updateState]
+    [updateState, scheduleWeekDocPush]
   );
 
   return {
@@ -2580,6 +2989,8 @@ export function useTrackerStore() {
     sheetSyncStatus,
     sheetSyncError,
     lastDataSyncMs,
+    weekDocSyncStatus,
+    weekDocSyncError,
     startTimer,
     stopTimer,
     updateActiveFields,
@@ -2605,6 +3016,12 @@ export function useTrackerStore() {
     setDayGoalGroupColor,
     upsertWeekGoalPage,
     toggleWeekGoalItem,
+    addWeekGoalItem,
+    updateWeekGoalItem,
+    deleteWeekGoalItem,
+    addWeekGoalCategory,
+    syncWeekGoalsFromDoc,
+    pushWeekGoalPageToDoc,
     deleteWeekGoalPage,
     renameWeekGoalPage,
     setWeekGoalPageArchived,

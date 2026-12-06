@@ -67,6 +67,7 @@ export async function GET(request: Request): Promise<Response> {
       'scope',
       [
         'https://www.googleapis.com/auth/spreadsheets',
+        'https://www.googleapis.com/auth/documents',
         'https://www.googleapis.com/auth/userinfo.email',
       ].join(' ')
     );

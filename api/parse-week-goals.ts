@@ -263,6 +263,44 @@ export function parseWeekGoalsOutput(rawText: string, fallbackTitle = 'Week Goal
   };
 }
 
+export async function parseWeekGoalsWithGemini(
+  sourceText: string,
+  fallbackTitle: string
+): Promise<ParsedWeekGoalPage> {
+  const apiKey = await readStoredApiKey();
+  if (!apiKey) {
+    throw new Error('Gemini API key is not configured on the server.');
+  }
+
+  const prompt = [
+    'You are ONLY splitting and placing a user\'s weekly goals document into structured fields. DO NOT rewrite, edit, summarize, shorten, fix grammar, or rephrase ANY of the user\'s text.',
+    'Rules:',
+    '- Copy the user\'s EXACT words verbatim into each field. Only remove decorative divider lines (like "____") and numbering labels (like "Category 1:", "Routine Goal 1:").',
+    '- Week title line: TITLE: <exact title from the document>',
+    '- Category header line: ===CATEGORY: <exact category name without "Category N:">',
+    '- Category intro/description (if present): CAT_DESC: <exact verbatim paragraph(s) from the document — do NOT summarize>',
+    '- For each non-empty goal in that category:',
+    '  ---GOAL: <exact goal statement/headline from the document>',
+    '  DESC: <exact verbatim description/reasoning paragraph(s) from the document — copy word-for-word, keeping every sentence, spelling, and punctuation as written; omit if there is no description>',
+    '  CRITERIA: <exact verbatim achievement/pass sentence(s) from the document (e.g. sentences starting with "To achieve this...", "The bedtime to achieve this...", "You achieve this goal if..."); copy word-for-word without editing; omit if none is stated>',
+    '- If a description or criteria has multiple paragraphs, prefix each paragraph with DESC: (or CRITERIA: / CAT_DESC:).',
+    '- Skip empty/blank placeholder goals (for example "Introspection Goal 3" with no text after it).',
+    '- Output ONLY lines using those exact prefixes (TITLE:, ===CATEGORY:, CAT_DESC:, ---GOAL:, DESC:, CRITERIA:). No markdown bolding, no code fences, no extra commentary.',
+    '',
+    'Document:',
+    sourceText.slice(0, 24000),
+  ].join('\n');
+
+  const ai = new GoogleGenAI({ apiKey });
+  const response = await ai.models.generateContent({
+    model: 'gemini-2.5-flash',
+    contents: prompt,
+    config: { temperature: 0 },
+  });
+
+  return parseWeekGoalsOutput(response.text ?? '', fallbackTitle);
+}
+
 export async function OPTIONS(request: Request): Promise<Response> {
   return new Response(null, { status: 204, headers: buildCorsHeaders(request) });
 }
@@ -294,46 +332,12 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const apiKey = await readStoredApiKey();
-    if (!apiKey) {
-      return Response.json(
-        { ok: false, error: 'Gemini API key is not configured on the server.' },
-        { status: 500, headers }
-      );
-    }
-
     const fallbackTitle =
       typeof body.fileName === 'string' && body.fileName.trim()
         ? body.fileName.replace(/\.(docx|txt|md)$/i, '').trim()
         : 'Week Goals';
 
-    const prompt = [
-      'You are ONLY splitting and placing a user\'s weekly goals document into structured fields. DO NOT rewrite, edit, summarize, shorten, fix grammar, or rephrase ANY of the user\'s text.',
-      'Rules:',
-      '- Copy the user\'s EXACT words verbatim into each field. Only remove decorative divider lines (like "____") and numbering labels (like "Category 1:", "Routine Goal 1:").',
-      '- Week title line: TITLE: <exact title from the document>',
-      '- Category header line: ===CATEGORY: <exact category name without "Category N:">',
-      '- Category intro/description (if present): CAT_DESC: <exact verbatim paragraph(s) from the document — do NOT summarize>',
-      '- For each non-empty goal in that category:',
-      '  ---GOAL: <exact goal statement/headline from the document>',
-      '  DESC: <exact verbatim description/reasoning paragraph(s) from the document — copy word-for-word, keeping every sentence, spelling, and punctuation as written; omit if there is no description>',
-      '  CRITERIA: <exact verbatim achievement/pass sentence(s) from the document (e.g. sentences starting with "To achieve this...", "The bedtime to achieve this...", "You achieve this goal if..."); copy word-for-word without editing; omit if none is stated>',
-      '- If a description or criteria has multiple paragraphs, prefix each paragraph with DESC: (or CRITERIA: / CAT_DESC:).',
-      '- Skip empty/blank placeholder goals (for example "Introspection Goal 3" with no text after it).',
-      '- Output ONLY lines using those exact prefixes (TITLE:, ===CATEGORY:, CAT_DESC:, ---GOAL:, DESC:, CRITERIA:). No markdown bolding, no code fences, no extra commentary.',
-      '',
-      'Document:',
-      sourceText.slice(0, 24000),
-    ].join('\n');
-
-    const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
-      config: { temperature: 0 },
-    });
-
-    const parsed = parseWeekGoalsOutput(response.text ?? '', fallbackTitle);
+    const parsed = await parseWeekGoalsWithGemini(sourceText, fallbackTitle);
     if (parsed.categories.length === 0) {
       return Response.json(
         { ok: false, error: 'Could not extract any goals from that document.' },

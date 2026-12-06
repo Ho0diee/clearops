@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
@@ -7,6 +7,9 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Cloud,
+  CloudOff,
+  FolderPlus,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -17,6 +20,7 @@ import {
 } from 'lucide-react';
 import { ActionSheet } from './ActionSheet';
 import type { WeekGoalPage } from '../types/tracker';
+import type { SheetSyncStatus } from '../hooks/useTrackerStore';
 
 interface UpsertWeekGoalPageInput {
   id?: string;
@@ -31,8 +35,25 @@ interface UpsertWeekGoalPageInput {
 
 interface WeekGoalsPageProps {
   pages: WeekGoalPage[];
+  docSyncStatus: SheetSyncStatus;
+  docSyncError: string | null;
   onUpsertPage: (input: UpsertWeekGoalPageInput) => string;
   onToggleItem: (pageId: string, categoryId: string, itemId: string) => void;
+  onAddItem: (
+    pageId: string,
+    categoryId: string,
+    item: { title: string; description?: string; criteria?: string }
+  ) => void;
+  onUpdateItem: (
+    pageId: string,
+    categoryId: string,
+    itemId: string,
+    patch: { title: string; description?: string; criteria?: string }
+  ) => void;
+  onDeleteItem: (pageId: string, categoryId: string, itemId: string) => void;
+  onAddCategory: (pageId: string, name: string, description?: string) => void;
+  onSyncFromDoc: (options?: { silent?: boolean }) => Promise<boolean>;
+  onPushToDoc: (pageId: string) => Promise<boolean>;
   onDeletePage: (pageId: string) => void;
   onRenamePage: (pageId: string, title: string) => void;
   onSetArchived: (pageId: string, archived: boolean) => void;
@@ -112,8 +133,16 @@ function formatShortDate(ms: number): string {
 
 export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
   pages,
+  docSyncStatus,
+  docSyncError,
   onUpsertPage,
   onToggleItem,
+  onAddItem,
+  onUpdateItem,
+  onDeleteItem,
+  onAddCategory,
+  onSyncFromDoc,
+  onPushToDoc,
   onDeletePage,
   onRenamePage,
   onSetArchived,
@@ -157,6 +186,41 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
     loadSavedSet(EXPANDED_CAT_DESCS_KEY)
   );
 
+  // Inline goal edit state
+  const [editingGoal, setEditingGoal] = useState<{
+    categoryId: string;
+    itemId: string;
+    title: string;
+    description: string;
+    criteria: string;
+  } | null>(null);
+
+  // Inline add goal state (per category)
+  const [addingInCatId, setAddingInCatId] = useState<string | null>(null);
+  const [newGoalTitle, setNewGoalTitle] = useState('');
+  const [newGoalDesc, setNewGoalDesc] = useState('');
+  const [newGoalCriteria, setNewGoalCriteria] = useState('');
+
+  // Inline add category state
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatDesc, setNewCatDesc] = useState('');
+
+  const [pageMenuOpen, setPageMenuOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [archiveModalOpen, setArchiveModalOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+
+  const didAutoSyncRef = useRef(false);
+
+  // Silently sync from Google Doc tabs when entering the Week tab
+  useEffect(() => {
+    if (didAutoSyncRef.current) return;
+    didAutoSyncRef.current = true;
+    void onSyncFromDoc({ silent: true });
+  }, [onSyncFromDoc]);
+
   useEffect(() => {
     saveSet(COLLAPSED_CATS_KEY, collapsedCats);
   }, [collapsedCats]);
@@ -168,12 +232,6 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
   useEffect(() => {
     saveSet(EXPANDED_CAT_DESCS_KEY, expandedCatDescs);
   }, [expandedCatDescs]);
-
-  const [pageMenuOpen, setPageMenuOpen] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [archiveModalOpen, setArchiveModalOpen] = useState(false);
-  const [renaming, setRenaming] = useState(false);
-  const [renameDraft, setRenameDraft] = useState('');
 
   const activePage = useMemo(() => {
     if (activeWeeks.length === 0) return null;
@@ -202,6 +260,9 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
   const selectWeek = (id: string) => {
     setSelectedPageId(id);
     setRenaming(false);
+    setEditingGoal(null);
+    setAddingInCatId(null);
+    setAddingCategory(false);
   };
 
   const openPaste = (mode: PasteMode) => {
@@ -246,6 +307,8 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
       setSelectedPageId(nextId);
       setPasteMode(null);
       setPasteText('');
+      // Push newly created/updated page to the connected Google Doc as well
+      window.setTimeout(() => void onPushToDoc(nextId), 200);
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Failed to import week goals.');
     } finally {
@@ -270,6 +333,40 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
       onRenamePage(activePage.id, renameDraft.trim());
     }
     setRenaming(false);
+  };
+
+  const handleSaveEditGoal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePage || !editingGoal || !editingGoal.title.trim()) return;
+    onUpdateItem(activePage.id, editingGoal.categoryId, editingGoal.itemId, {
+      title: editingGoal.title,
+      description: editingGoal.description,
+      criteria: editingGoal.criteria,
+    });
+    setEditingGoal(null);
+  };
+
+  const handleSaveNewGoal = (e: React.FormEvent, categoryId: string) => {
+    e.preventDefault();
+    if (!activePage || !newGoalTitle.trim()) return;
+    onAddItem(activePage.id, categoryId, {
+      title: newGoalTitle,
+      description: newGoalDesc,
+      criteria: newGoalCriteria,
+    });
+    setAddingInCatId(null);
+    setNewGoalTitle('');
+    setNewGoalDesc('');
+    setNewGoalCriteria('');
+  };
+
+  const handleSaveNewCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePage || !newCatName.trim()) return;
+    onAddCategory(activePage.id, newCatName, newCatDesc);
+    setAddingCategory(false);
+    setNewCatName('');
+    setNewCatDesc('');
   };
 
   const pasteTargetTitle =
@@ -343,6 +440,35 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
         </button>
       </div>
 
+      {/* Google Docs Reconnect Banner if OAuth needs Docs permission */}
+      {docSyncStatus === 'needs-auth' && (
+        <div className="wg-sync-banner">
+          <div className="wg-sync-banner-text">
+            <CloudOff size={15} />
+            <span>Connect Google Docs to auto-sync tabs &amp; edits</span>
+          </div>
+          <a className="wg-sync-banner-btn" href="/api/schoolwork/oauth?action=start">
+            Connect
+          </a>
+        </div>
+      )}
+
+      {docSyncStatus === 'error' && docSyncError && (
+        <div className="wg-sync-banner is-error">
+          <div className="wg-sync-banner-text">
+            <CloudOff size={15} />
+            <span>{docSyncError}</span>
+          </div>
+          <button
+            type="button"
+            className="wg-sync-banner-btn"
+            onClick={() => void onSyncFromDoc()}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Week switcher — only when there are multiple active weeks */}
       {activeWeeks.length > 1 && (
         <div className="wg-week-strip" role="tablist" aria-label="Weeks">
@@ -378,6 +504,16 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
                   {stats.done} of {stats.total}
                 </span>
               )}
+              <button
+                type="button"
+                className={`tt-goal-icon-btn ${docSyncStatus === 'syncing' ? 'is-spinning' : ''}`}
+                aria-label="Sync with Google Doc"
+                title="Sync tabs with Google Doc"
+                onClick={() => void onSyncFromDoc()}
+                disabled={docSyncStatus === 'syncing'}
+              >
+                {docSyncStatus === 'synced' ? <Cloud size={16} /> : <RefreshCw size={15} />}
+              </button>
               {activePage && (
                 <button
                   type="button"
@@ -402,8 +538,8 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
 
           {!activePage ? (
             <div className="tt-goals-empty">
-              No week goals yet — tap <strong>New Week</strong> and paste your week
-              goals. AI will sort them into categories with checkmarks.
+              No week goals yet — tap <strong>New Week</strong> to paste goals or sync
+              from your connected Google Doc.
             </div>
           ) : (
             <div className="tt-goals-list">
@@ -412,6 +548,7 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
                 const isCollapsed = collapsedCats.has(cat.id);
                 const catDone = cat.items.filter((i) => i.done).length;
                 const catDescOpen = expandedCatDescs.has(cat.id);
+                const isAddingHere = addingInCatId === cat.id;
 
                 return (
                   <div
@@ -457,6 +594,71 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
                         {cat.items.map((item) => {
                           const hasDetails = Boolean(item.description || item.criteria);
                           const isOpen = expandedGoals.has(item.id);
+                          const isEditingThis =
+                            editingGoal?.categoryId === cat.id &&
+                            editingGoal?.itemId === item.id;
+
+                          if (isEditingThis && editingGoal) {
+                            return (
+                              <form
+                                key={item.id}
+                                className="wg-inline-form"
+                                onSubmit={handleSaveEditGoal}
+                              >
+                                <input
+                                  type="text"
+                                  className="wg-inline-input"
+                                  placeholder="Goal title"
+                                  value={editingGoal.title}
+                                  onChange={(e) =>
+                                    setEditingGoal({ ...editingGoal, title: e.target.value })
+                                  }
+                                  autoFocus
+                                />
+                                <textarea
+                                  className="wg-inline-textarea"
+                                  rows={3}
+                                  placeholder="Description (optional)"
+                                  value={editingGoal.description}
+                                  onChange={(e) =>
+                                    setEditingGoal({
+                                      ...editingGoal,
+                                      description: e.target.value,
+                                    })
+                                  }
+                                />
+                                <textarea
+                                  className="wg-inline-textarea"
+                                  rows={2}
+                                  placeholder="To achieve (optional)"
+                                  value={editingGoal.criteria}
+                                  onChange={(e) =>
+                                    setEditingGoal({
+                                      ...editingGoal,
+                                      criteria: e.target.value,
+                                    })
+                                  }
+                                />
+                                <div className="wg-inline-form-actions">
+                                  <button
+                                    type="button"
+                                    className="tt-goal-cancel-btn"
+                                    onClick={() => setEditingGoal(null)}
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="submit"
+                                    className="tt-polish-btn"
+                                    disabled={!editingGoal.title.trim()}
+                                  >
+                                    Save
+                                  </button>
+                                </div>
+                              </form>
+                            );
+                          }
+
                           return (
                             <div
                               key={item.id}
@@ -476,34 +678,30 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
                                   <button
                                     type="button"
                                     className="tt-goal-text-btn"
-                                    onClick={() =>
-                                      hasDetails && toggleInSet(setExpandedGoals, item.id)
-                                    }
-                                    aria-expanded={hasDetails ? isOpen : undefined}
+                                    onClick={() => toggleInSet(setExpandedGoals, item.id)}
+                                    aria-expanded={isOpen}
                                   >
                                     <span className="tt-goal-text">{item.title}</span>
                                   </button>
                                 </div>
 
-                                {hasDetails && (
-                                  <div className="tt-goal-actions">
-                                    <button
-                                      type="button"
-                                      className={`tt-goal-icon-btn ${isOpen ? 'is-active' : ''}`}
-                                      onClick={() => toggleInSet(setExpandedGoals, item.id)}
-                                      aria-label={isOpen ? 'Hide details' : 'Show details'}
-                                      aria-expanded={isOpen}
-                                    >
-                                      <ChevronDown
-                                        size={16}
-                                        className={`wg-expand-chev ${isOpen ? 'is-open' : ''}`}
-                                      />
-                                    </button>
-                                  </div>
-                                )}
+                                <div className="tt-goal-actions">
+                                  <button
+                                    type="button"
+                                    className={`tt-goal-icon-btn ${isOpen ? 'is-active' : ''}`}
+                                    onClick={() => toggleInSet(setExpandedGoals, item.id)}
+                                    aria-label={isOpen ? 'Hide details' : 'Show details'}
+                                    aria-expanded={isOpen}
+                                  >
+                                    <ChevronDown
+                                      size={16}
+                                      className={`wg-expand-chev ${isOpen ? 'is-open' : ''}`}
+                                    />
+                                  </button>
+                                </div>
                               </div>
 
-                              {hasDetails && isOpen && (
+                              {isOpen && (
                                 <div className="wg-goal-details">
                                   {item.description && (
                                     <p className="wg-goal-desc">{item.description}</p>
@@ -522,16 +720,156 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
                                       <span>{item.criteria}</span>
                                     </div>
                                   )}
+                                  {!hasDetails && (
+                                    <p className="wg-goal-desc wg-goal-empty-desc">
+                                      No description yet.
+                                    </p>
+                                  )}
+                                  <div className="wg-goal-detail-actions">
+                                    <button
+                                      type="button"
+                                      className="wg-detail-btn"
+                                      onClick={() =>
+                                        setEditingGoal({
+                                          categoryId: cat.id,
+                                          itemId: item.id,
+                                          title: item.title,
+                                          description: item.description || '',
+                                          criteria: item.criteria || '',
+                                        })
+                                      }
+                                    >
+                                      <Pencil size={12} />
+                                      <span>Edit</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="wg-detail-btn is-danger"
+                                      onClick={() =>
+                                        onDeleteItem(activePage.id, cat.id, item.id)
+                                      }
+                                    >
+                                      <Trash2 size={12} />
+                                      <span>Delete</span>
+                                    </button>
+                                  </div>
                                 </div>
                               )}
                             </div>
                           );
                         })}
+
+                        {isAddingHere ? (
+                          <form
+                            className="wg-inline-form"
+                            onSubmit={(e) => handleSaveNewGoal(e, cat.id)}
+                          >
+                            <input
+                              type="text"
+                              className="wg-inline-input"
+                              placeholder="New goal title..."
+                              value={newGoalTitle}
+                              onChange={(e) => setNewGoalTitle(e.target.value)}
+                              autoFocus
+                            />
+                            <textarea
+                              className="wg-inline-textarea"
+                              rows={2}
+                              placeholder="Description (optional)"
+                              value={newGoalDesc}
+                              onChange={(e) => setNewGoalDesc(e.target.value)}
+                            />
+                            <textarea
+                              className="wg-inline-textarea"
+                              rows={2}
+                              placeholder="To achieve (optional)"
+                              value={newGoalCriteria}
+                              onChange={(e) => setNewGoalCriteria(e.target.value)}
+                            />
+                            <div className="wg-inline-form-actions">
+                              <button
+                                type="button"
+                                className="tt-goal-cancel-btn"
+                                onClick={() => {
+                                  setAddingInCatId(null);
+                                  setNewGoalTitle('');
+                                  setNewGoalDesc('');
+                                  setNewGoalCriteria('');
+                                }}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="submit"
+                                className="tt-polish-btn"
+                                disabled={!newGoalTitle.trim()}
+                              >
+                                <Plus size={14} />
+                                <span>Add Goal</span>
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            className="wg-add-in-cat-btn"
+                            onClick={() => {
+                              setAddingInCatId(cat.id);
+                              setNewGoalTitle('');
+                              setNewGoalDesc('');
+                              setNewGoalCriteria('');
+                            }}
+                          >
+                            <Plus size={13} />
+                            <span>Add goal</span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
                 );
               })}
+
+              {addingCategory && (
+                <form className="wg-inline-form" onSubmit={handleSaveNewCategory}>
+                  <input
+                    type="text"
+                    className="wg-inline-input"
+                    placeholder="Category name (e.g. Routine, Health)"
+                    value={newCatName}
+                    onChange={(e) => setNewCatName(e.target.value)}
+                    autoFocus
+                  />
+                  <textarea
+                    className="wg-inline-textarea"
+                    rows={2}
+                    placeholder="Category description (optional)"
+                    value={newCatDesc}
+                    onChange={(e) => setNewCatDesc(e.target.value)}
+                  />
+                  <div className="wg-inline-form-actions">
+                    <button
+                      type="button"
+                      className="tt-goal-cancel-btn"
+                      onClick={() => {
+                        setAddingCategory(false);
+                        setNewCatName('');
+                        setNewCatDesc('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="tt-polish-btn"
+                      disabled={!newCatName.trim()}
+                    >
+                      <FolderPlus size={14} />
+                      <span>Add Category</span>
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           )}
         </div>
@@ -577,6 +915,16 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
           title={activePage.title}
           subtitle={`${stats.done} of ${stats.total} goals done`}
           actions={[
+            {
+              label: 'Sync from Google Doc',
+              icon: <Cloud size={18} />,
+              onSelect: () => void onSyncFromDoc(),
+            },
+            {
+              label: 'Add category',
+              icon: <FolderPlus size={18} />,
+              onSelect: () => setAddingCategory(true),
+            },
             {
               label: 'Update from pasted goals',
               icon: <RefreshCw size={18} />,

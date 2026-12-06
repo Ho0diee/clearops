@@ -93,6 +93,8 @@ export interface WeekGoalPage {
   id: string;
   title: string;
   sourceUrl?: string;
+  docTabId?: string;
+  docTextHash?: string;
   categories: WeekGoalCategory[];
   archived?: boolean;
   createdAtMs: number;
@@ -109,6 +111,7 @@ export interface TrackerState {
   morningNotes: Record<string, string>;
   dayGoals: Record<string, DayGoalItem[]>;
   weekGoals?: WeekGoalPage[];
+  ignoredWeekDocTabIds?: string[];
   goalGroupColors: Record<string, string>;
   categoryColors: Record<string, string>;
   dismissedSeriesDates?: Record<string, string[]>;

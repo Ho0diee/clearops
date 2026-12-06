@@ -5098,3 +5098,146 @@ html.is-dark-screen {
     transform: translateY(0);
   }
 }
+
+.wg-sync-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.09);
+  color: var(--d-accent-ink);
+  font-size: 13px;
+}
+
+.wg-sync-banner.is-error {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.1);
+  color: #fca5a5;
+}
+
+.wg-sync-banner-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.wg-sync-banner-text svg {
+  flex-shrink: 0;
+}
+
+.wg-sync-banner-btn {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: none;
+  background: var(--d-accent);
+  color: #0f0f10;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tt-goal-icon-btn.is-spinning svg {
+  animation: wg-spin 900ms linear infinite;
+}
+
+@keyframes wg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.wg-goal-empty-desc {
+  color: var(--d-ink-3);
+  font-style: italic;
+}
+
+.wg-goal-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.wg-detail-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--d-line-strong);
+  background: var(--d-surface);
+  color: var(--d-ink-2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wg-detail-btn.is-danger {
+  color: #f87171;
+}
+
+.wg-add-in-cat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  margin-top: 2px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--d-line-strong);
+  background: transparent;
+  color: var(--d-ink-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wg-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--d-line-strong);
+  background: var(--d-surface);
+}
+
+.wg-inline-input,
+.wg-inline-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--d-line-strong);
+  background: var(--d-surface-2);
+  color: var(--d-ink);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.4;
+  outline: none;
+}
+
+.wg-inline-textarea {
+  resize: vertical;
+}
+
+.wg-inline-input:focus,
+.wg-inline-textarea:focus {
+  border-color: var(--d-accent);
+}
+
+.wg-inline-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
