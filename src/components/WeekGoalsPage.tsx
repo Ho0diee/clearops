@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
+  CalendarPlus,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -22,6 +23,7 @@ import { ActionSheet } from './ActionSheet';
 import { AutoGrowInput } from './AutoGrowInput';
 import type { WeekGoalPage } from '../types/tracker';
 import type { SheetSyncStatus } from '../hooks/useTrackerStore';
+import { addDaysIso, formatShortDateHeader, getLocalDateIso } from '../utils/time';
 
 interface UpsertWeekGoalPageInput {
   id?: string;
@@ -58,6 +60,7 @@ interface WeekGoalsPageProps {
   onDeletePage: (pageId: string) => void;
   onRenamePage: (pageId: string, title: string) => void;
   onSetArchived: (pageId: string, archived: boolean) => void;
+  onAddToDay: (dateIso: string, title: string) => void;
 }
 
 interface ParsedWeekGoalResponse {
@@ -147,6 +150,7 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
   onDeletePage,
   onRenamePage,
   onSetArchived,
+  onAddToDay,
 }) => {
   // Active weeks in chronological order (oldest → newest) so ← goes back in time
   const activeWeeks = useMemo(
@@ -209,6 +213,8 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
 
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [scheduleGoal, setScheduleGoal] = useState<{ itemId: string; title: string } | null>(null);
+  const [addedFeedback, setAddedFeedback] = useState<{ itemId: string; label: string } | null>(null);
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
@@ -729,6 +735,25 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
                                   <div className="wg-goal-detail-actions">
                                     <button
                                       type="button"
+                                      className="wg-detail-btn is-accent"
+                                      onClick={() =>
+                                        setScheduleGoal({ itemId: item.id, title: item.title })
+                                      }
+                                    >
+                                      {addedFeedback?.itemId === item.id ? (
+                                        <>
+                                          <Check size={12} />
+                                          <span>Added · {addedFeedback.label}</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <CalendarPlus size={12} />
+                                          <span>Add to Day</span>
+                                        </>
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
                                       className="wg-detail-btn"
                                       onClick={() =>
                                         setEditingGoal({
@@ -969,6 +994,41 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
           onClose={() => setConfirmDeleteId(null)}
         />
       )}
+
+      {scheduleGoal && (() => {
+        const todayIso = getLocalDateIso();
+        const dayOptions = Array.from({ length: 7 }, (_, offset) => {
+          const dateIso = addDaysIso(todayIso, offset);
+          const shortDate = formatShortDateHeader(dateIso);
+          const shortLabel = offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow' : shortDate;
+          const fullLabel =
+            offset === 0
+              ? `Today · ${shortDate}`
+              : offset === 1
+              ? `Tomorrow · ${shortDate}`
+              : shortDate;
+          return {
+            label: fullLabel,
+            icon: <CalendarPlus size={18} />,
+            onSelect: () => {
+              onAddToDay(dateIso, scheduleGoal.title);
+              const itemId = scheduleGoal.itemId;
+              setAddedFeedback({ itemId, label: shortLabel });
+              window.setTimeout(() => {
+                setAddedFeedback((prev) => (prev?.itemId === itemId ? null : prev));
+              }, 2600);
+            },
+          };
+        });
+        return (
+          <ActionSheet
+            title={scheduleGoal.title}
+            subtitle="Add to Day Goals"
+            actions={dayOptions}
+            onClose={() => setScheduleGoal(null)}
+          />
+        );
+      })()}
 
       {/* Archived weeks */}
       {archiveModalOpen && (

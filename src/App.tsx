@@ -291,6 +291,7 @@ export const App: React.FC = () => {
             onDeletePage={deleteWeekGoalPage}
             onRenamePage={renameWeekGoalPage}
             onSetArchived={setWeekGoalPageArchived}
+            onAddToDay={(dateIso, title) => addDayGoals(dateIso, [title])}
           />
         ) : (
           <MorningNotesPage

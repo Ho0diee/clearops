@@ -5181,6 +5181,12 @@ html.is-dark-screen {
   cursor: pointer;
 }
 
+.wg-detail-btn.is-accent {
+  border-color: rgba(245, 158, 11, 0.42);
+  background: var(--d-accent-soft);
+  color: var(--d-accent-ink);
+}
+
 .wg-detail-btn.is-danger {
   color: #f87171;
 }
