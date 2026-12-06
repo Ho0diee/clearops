@@ -85,7 +85,12 @@ interface MorningNotesPageProps {
     items: Array<string | { text: string; group?: string }>,
   ) => void;
   onToggleDayGoal: (dateIso: string, goalId: string) => void;
-  onUpdateDayGoalText: (dateIso: string, goalId: string, text: string) => void;
+  onUpdateDayGoalText: (
+    dateIso: string,
+    goalId: string,
+    text: string,
+    scope?: DeleteGoalScope,
+  ) => void;
   onDeleteDayGoal: (dateIso: string, goalId: string, scope?: DeleteGoalScope) => void;
   onEnsureForeverGoalsForDate: (dateIso: string) => void;
   onArchiveMissedDayGoal: (sourceDateIso: string, goalId: string) => void;
@@ -396,6 +401,11 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     dateIso: string;
     goal: DayGoalItem;
   } | null>(null);
+  const [editGoalScopeSheet, setEditGoalScopeSheet] = useState<{
+    dateIso: string;
+    goal: DayGoalItem;
+    nextText: string;
+  } | null>(null);
   const [folderSheet, setFolderSheet] = useState<{ name: string; accent: string } | null>(null);
   const bindLongPress = useLongPress();
   const [notifyTimeDraft, setNotifyTimeDraft] = useState('09:00');
@@ -687,10 +697,21 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
 
   const commitInlineEdit = (goalId: string) => {
     const trimmed = editingGoalText.trim();
-    if (trimmed) {
-      onUpdateDayGoalText(selectedDate, goalId, trimmed);
-    }
+    const target = goalsForDay.find((g) => g.id === goalId);
     setEditingGoalId(null);
+    if (!trimmed || !target || trimmed === target.text.trim()) return;
+    const isRepeating =
+      Boolean(target.seriesId) ||
+      Boolean(target.recurrence && target.recurrence.kind !== 'none');
+    if (isRepeating) {
+      setEditGoalScopeSheet({
+        dateIso: selectedDate,
+        goal: target,
+        nextText: trimmed,
+      });
+      return;
+    }
+    onUpdateDayGoalText(selectedDate, goalId, trimmed, 'single');
   };
 
   const computeGoalDropTarget = (clientY: number): GoalDropTarget | null => {
@@ -1990,6 +2011,40 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
             },
           ]}
           onClose={() => setDeleteGoalSheet(null)}
+        />
+      )}
+
+      {editGoalScopeSheet && (
+        <ActionSheet
+          title={editGoalScopeSheet.nextText}
+          subtitle="Update repeating goal"
+          actions={[
+            {
+              label: 'Update this day only',
+              icon: <Pencil size={18} />,
+              onSelect: () => {
+                onUpdateDayGoalText(
+                  editGoalScopeSheet.dateIso,
+                  editGoalScopeSheet.goal.id,
+                  editGoalScopeSheet.nextText,
+                  'single',
+                );
+              },
+            },
+            {
+              label: 'Update this & all future',
+              icon: <Repeat size={18} />,
+              onSelect: () => {
+                onUpdateDayGoalText(
+                  editGoalScopeSheet.dateIso,
+                  editGoalScopeSheet.goal.id,
+                  editGoalScopeSheet.nextText,
+                  'this-and-future',
+                );
+              },
+            },
+          ]}
+          onClose={() => setEditGoalScopeSheet(null)}
         />
       )}
 
