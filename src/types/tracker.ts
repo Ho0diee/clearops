@@ -73,6 +73,31 @@ export interface DayGoalItem {
   createdAtMs: number;
 }
 
+export interface WeekGoalItem {
+  id: string;
+  title: string;
+  description?: string;
+  criteria?: string;
+  done: boolean;
+  createdAtMs: number;
+}
+
+export interface WeekGoalCategory {
+  id: string;
+  name: string;
+  description?: string;
+  items: WeekGoalItem[];
+}
+
+export interface WeekGoalPage {
+  id: string;
+  title: string;
+  sourceUrl?: string;
+  categories: WeekGoalCategory[];
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
 export interface TrackerState {
   sheetUrl: string;
   dataSheetUrl: string;
@@ -82,6 +107,7 @@ export interface TrackerState {
   active: ActiveSession;
   morningNotes: Record<string, string>;
   dayGoals: Record<string, DayGoalItem[]>;
+  weekGoals?: WeekGoalPage[];
   goalGroupColors: Record<string, string>;
   categoryColors: Record<string, string>;
   dismissedSeriesDates?: Record<string, string[]>;

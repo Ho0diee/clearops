@@ -11,6 +11,9 @@ import {
   type SheetsAuthStatus,
   type TimeEntry,
   type TrackerState,
+  type WeekGoalCategory,
+  type WeekGoalItem,
+  type WeekGoalPage,
 } from '../types/tracker.js';
 import {
   applyGoalRecurrenceToMap,
@@ -56,6 +59,7 @@ function createDefaultState(): TrackerState {
     active: { mode: 'idle' },
     morningNotes: {},
     dayGoals: {},
+    weekGoals: [],
     goalGroupColors: {},
     categoryColors: {},
     dismissedSeriesDates: {},
@@ -181,6 +185,69 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     }
   }
 
+  const weekGoals: WeekGoalPage[] = [];
+  if (Array.isArray(raw.weekGoals)) {
+    for (const rawPage of raw.weekGoals) {
+      if (!rawPage || typeof rawPage !== 'object' || typeof rawPage.title !== 'string') continue;
+      const title = rawPage.title.trim();
+      if (!title) continue;
+      const categoriesList: WeekGoalCategory[] = [];
+      if (Array.isArray(rawPage.categories)) {
+        for (const rawCat of rawPage.categories) {
+          if (!rawCat || typeof rawCat !== 'object' || typeof rawCat.name !== 'string') continue;
+          const name = rawCat.name.trim();
+          if (!name) continue;
+          const items: WeekGoalItem[] = [];
+          if (Array.isArray(rawCat.items)) {
+            for (const rawItem of rawCat.items) {
+              if (!rawItem || typeof rawItem !== 'object' || typeof rawItem.title !== 'string') {
+                continue;
+              }
+              const itemTitle = rawItem.title.trim();
+              if (!itemTitle) continue;
+              items.push({
+                id: typeof rawItem.id === 'string' && rawItem.id ? rawItem.id : makeGoalId(),
+                title: itemTitle,
+                description:
+                  typeof rawItem.description === 'string' && rawItem.description.trim()
+                    ? rawItem.description.trim()
+                    : undefined,
+                criteria:
+                  typeof rawItem.criteria === 'string' && rawItem.criteria.trim()
+                    ? rawItem.criteria.trim()
+                    : undefined,
+                done: Boolean(rawItem.done),
+                createdAtMs: typeof rawItem.createdAtMs === 'number' ? rawItem.createdAtMs : 0,
+              });
+            }
+          }
+          if (items.length > 0) {
+            categoriesList.push({
+              id: typeof rawCat.id === 'string' && rawCat.id ? rawCat.id : makeGoalId(),
+              name,
+              description:
+                typeof rawCat.description === 'string' && rawCat.description.trim()
+                  ? rawCat.description.trim()
+                  : undefined,
+              items,
+            });
+          }
+        }
+      }
+      weekGoals.push({
+        id: typeof rawPage.id === 'string' && rawPage.id ? rawPage.id : makeGoalId(),
+        title,
+        sourceUrl:
+          typeof rawPage.sourceUrl === 'string' && rawPage.sourceUrl.trim()
+            ? rawPage.sourceUrl.trim()
+            : undefined,
+        categories: categoriesList,
+        createdAtMs: typeof rawPage.createdAtMs === 'number' ? rawPage.createdAtMs : 0,
+        updatedAtMs: typeof rawPage.updatedAtMs === 'number' ? rawPage.updatedAtMs : 0,
+      });
+    }
+  }
+
   const dismissedSeriesDates: Record<string, string[]> = {};
   if (raw.dismissedSeriesDates && typeof raw.dismissedSeriesDates === 'object') {
     for (const [d, list] of Object.entries(raw.dismissedSeriesDates)) {
@@ -225,6 +292,7 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     active,
     morningNotes,
     dayGoals: backfillMissingSeriesGroups(dayGoals),
+    weekGoals,
     goalGroupColors,
     categoryColors,
     dismissedSeriesDates,
@@ -2330,6 +2398,158 @@ export function useTrackerStore() {
     [updateState]
   );
 
+  const upsertWeekGoalPage = useCallback(
+    (input: {
+      id?: string;
+      title: string;
+      sourceUrl?: string;
+      categories: Array<{
+        name: string;
+        description?: string;
+        items: Array<{ title: string; description?: string; criteria?: string }>;
+      }>;
+    }): string => {
+      const nowMs = Date.now();
+      const pageId = input.id?.trim() || `wp_${makeGoalId().slice(3)}`;
+      const cleanTitle = input.title.trim() || 'Week Goals';
+      const cleanUrl = input.sourceUrl?.trim() || undefined;
+
+      updateState((prev) => {
+        const existingPages = prev.weekGoals || [];
+        const existingPage = existingPages.find((p) => p.id === pageId);
+
+        // Preserve checked status for matching goal titles when re-uploading a page
+        const prevDoneByTitle = new Map<string, boolean>();
+        if (existingPage) {
+          for (const cat of existingPage.categories) {
+            for (const item of cat.items) {
+              prevDoneByTitle.set(item.title.trim().toLowerCase(), item.done);
+            }
+          }
+        }
+
+        const nextCategories: WeekGoalCategory[] = input.categories
+          .map((cat) => {
+            const catName = cat.name.trim() || 'General';
+            const items: WeekGoalItem[] = cat.items
+              .filter((it) => it.title && it.title.trim().length > 0)
+              .map((it) => {
+                const t = it.title.trim();
+                return {
+                  id: `wg_${makeGoalId().slice(3)}`,
+                  title: t,
+                  description: it.description?.trim() || undefined,
+                  criteria: it.criteria?.trim() || undefined,
+                  done: prevDoneByTitle.get(t.toLowerCase()) ?? false,
+                  createdAtMs: nowMs,
+                };
+              });
+            return {
+              id: `wc_${makeGoalId().slice(3)}`,
+              name: catName,
+              description: cat.description?.trim() || undefined,
+              items,
+            };
+          })
+          .filter((cat) => cat.items.length > 0);
+
+        const nextPage: WeekGoalPage = {
+          id: pageId,
+          title: cleanTitle,
+          sourceUrl: cleanUrl ?? existingPage?.sourceUrl,
+          categories: nextCategories,
+          createdAtMs: existingPage?.createdAtMs || nowMs,
+          updatedAtMs: nowMs,
+        };
+
+        const nextPages = existingPage
+          ? existingPages.map((p) => (p.id === pageId ? nextPage : p))
+          : [nextPage, ...existingPages];
+
+        return {
+          ...prev,
+          weekGoals: nextPages,
+          updatedAtMs: nowMs,
+        };
+      }, true);
+
+      return pageId;
+    },
+    [updateState]
+  );
+
+  const toggleWeekGoalItem = useCallback(
+    (pageId: string, categoryId: string, itemId: string) => {
+      const nowMs = Date.now();
+      updateState((prev) => {
+        const existingPages = prev.weekGoals || [];
+        let changed = false;
+        const nextPages = existingPages.map((page) => {
+          if (page.id !== pageId) return page;
+          return {
+            ...page,
+            updatedAtMs: nowMs,
+            categories: page.categories.map((cat) => {
+              if (cat.id !== categoryId) return cat;
+              return {
+                ...cat,
+                items: cat.items.map((item) => {
+                  if (item.id !== itemId) return item;
+                  changed = true;
+                  return { ...item, done: !item.done };
+                }),
+              };
+            }),
+          };
+        });
+        if (!changed) return prev;
+        return {
+          ...prev,
+          weekGoals: nextPages,
+          updatedAtMs: nowMs,
+        };
+      }, true);
+    },
+    [updateState]
+  );
+
+  const deleteWeekGoalPage = useCallback(
+    (pageId: string) => {
+      const nowMs = Date.now();
+      updateState((prev) => {
+        const existingPages = prev.weekGoals || [];
+        const filtered = existingPages.filter((p) => p.id !== pageId);
+        if (filtered.length === existingPages.length) return prev;
+        return {
+          ...prev,
+          weekGoals: filtered,
+          updatedAtMs: nowMs,
+        };
+      }, true);
+    },
+    [updateState]
+  );
+
+  const renameWeekGoalPage = useCallback(
+    (pageId: string, title: string) => {
+      const clean = title.trim();
+      if (!clean) return;
+      const nowMs = Date.now();
+      updateState((prev) => {
+        const existingPages = prev.weekGoals || [];
+        const nextPages = existingPages.map((p) =>
+          p.id === pageId ? { ...p, title: clean, updatedAtMs: nowMs } : p
+        );
+        return {
+          ...prev,
+          weekGoals: nextPages,
+          updatedAtMs: nowMs,
+        };
+      }, true);
+    },
+    [updateState]
+  );
+
   return {
     state,
     categoriesLoading,
@@ -2361,6 +2581,10 @@ export function useTrackerStore() {
     moveDayGoal,
     renameDayGoalGroup,
     setDayGoalGroupColor,
+    upsertWeekGoalPage,
+    toggleWeekGoalItem,
+    deleteWeekGoalPage,
+    renameWeekGoalPage,
     renameCategory,
     renameSubcategory,
     setCategoryColor,

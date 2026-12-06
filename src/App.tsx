@@ -1,14 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { List, Target, Timer } from 'lucide-react';
+import { Flag, List, Target, Timer } from 'lucide-react';
 import { useTrackerStore } from './hooks/useTrackerStore';
 import { useWakeLock } from './hooks/useWakeLock';
 import { TrackPage } from './components/TrackPage';
 import { TimelinePage } from './components/TimelinePage';
 import { MorningNotesPage, type MorningDayOffset } from './components/MorningNotesPage';
+import { WeekGoalsPage } from './components/WeekGoalsPage';
 import { getLocalDateIso } from './utils/time';
 import { syncExistingPushSubscription } from './utils/pushClient';
 
-type PageTab = 'track' | 'timeline' | 'morning';
+type PageTab = 'track' | 'timeline' | 'morning' | 'week';
 
 function parseInitialRoute(): {
   tab: PageTab;
@@ -22,7 +23,9 @@ function parseInitialRoute(): {
     const dayParam = params.get('day');
     const dateParam = params.get('date');
     const tab: PageTab =
-      tabParam === 'morning' || tabParam === 'goals'
+      tabParam === 'week'
+        ? 'week'
+        : tabParam === 'morning' || tabParam === 'goals'
         ? 'morning'
         : tabParam === 'timeline'
         ? 'timeline'
@@ -213,6 +216,10 @@ export const App: React.FC = () => {
     moveDayGoal,
     renameDayGoalGroup,
     setDayGoalGroupColor,
+    upsertWeekGoalPage,
+    toggleWeekGoalItem,
+    deleteWeekGoalPage,
+    renameWeekGoalPage,
     renameCategory,
     renameSubcategory,
     setCategoryColor,
@@ -258,6 +265,14 @@ export const App: React.FC = () => {
             onRenameCategory={renameCategory}
             onRenameSubcategory={renameSubcategory}
             onSetCategoryColor={setCategoryColor}
+          />
+        ) : page === 'week' ? (
+          <WeekGoalsPage
+            pages={state.weekGoals ?? []}
+            onUpsertPage={upsertWeekGoalPage}
+            onToggleItem={toggleWeekGoalItem}
+            onDeletePage={deleteWeekGoalPage}
+            onRenamePage={renameWeekGoalPage}
           />
         ) : (
           <MorningNotesPage
@@ -316,6 +331,14 @@ export const App: React.FC = () => {
           >
             <Target size={20} />
             <span>Day Goals</span>
+          </button>
+          <button
+            type="button"
+            className={`tt-tab ${page === 'week' ? 'is-active' : ''}`}
+            onClick={() => setPage('week')}
+          >
+            <Flag size={20} />
+            <span>Week</span>
           </button>
         </div>
       </nav>
