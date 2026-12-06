@@ -18,6 +18,7 @@ import {
   deleteGoalFromMap,
   makeGoalId,
   materializeForeverSeriesIntoGoals,
+  propagateRecurringOrderAcrossDays,
   pruneDismissedSeriesDates,
   type DeleteGoalScope,
 } from '../utils/goalRecurrence.js';
@@ -1739,12 +1740,15 @@ export function useTrackerStore() {
       nextList.splice(toIndex, 0, moved);
 
       const nowMs = Date.now();
+      const todayIso = getLocalDateIso(nowMs);
+      const withSource = {
+        ...prev.dayGoals,
+        [dateIso]: nextList,
+      };
+      const propagated = propagateRecurringOrderAcrossDays(withSource, dateIso, todayIso);
       const nextState: TrackerState = {
         ...prev,
-        dayGoals: {
-          ...prev.dayGoals,
-          [dateIso]: nextList,
-        },
+        dayGoals: propagated.dayGoals,
         updatedAtMs: nowMs,
       };
       stateRef.current = nextState;
@@ -1756,6 +1760,9 @@ export function useTrackerStore() {
       }
       void pushToCloud(nextState);
       scheduleSheetSync(dateIso, 0);
+      for (const d of propagated.touchedDates) {
+        scheduleSheetSync(d, 0);
+      }
     },
     [pushToCloud, scheduleSheetSync]
   );
@@ -1792,12 +1799,15 @@ export function useTrackerStore() {
       }
 
       const nowMs = Date.now();
+      const todayIso = getLocalDateIso(nowMs);
+      const withSource = {
+        ...prev.dayGoals,
+        [dateIso]: nextList,
+      };
+      const propagated = propagateRecurringOrderAcrossDays(withSource, dateIso, todayIso);
       const nextState: TrackerState = {
         ...prev,
-        dayGoals: {
-          ...prev.dayGoals,
-          [dateIso]: nextList,
-        },
+        dayGoals: propagated.dayGoals,
         updatedAtMs: nowMs,
       };
       stateRef.current = nextState;
@@ -1809,6 +1819,9 @@ export function useTrackerStore() {
       }
       void pushToCloud(nextState);
       scheduleSheetSync(dateIso, 0);
+      for (const d of propagated.touchedDates) {
+        scheduleSheetSync(d, 0);
+      }
     },
     [pushToCloud, scheduleSheetSync]
   );
@@ -1962,10 +1975,17 @@ export function useTrackerStore() {
         }
       }
 
+      const finalMap = orderChanged
+        ? propagateRecurringOrderAcrossDays(nextDayGoals, dateIso, todayIso)
+        : { dayGoals: nextDayGoals, touchedDates: [] };
+      for (const d of finalMap.touchedDates) {
+        touchedDates.add(d);
+      }
+
       const nowMs = Date.now();
       const nextState: TrackerState = {
         ...prev,
-        dayGoals: nextDayGoals,
+        dayGoals: finalMap.dayGoals,
         updatedAtMs: nowMs,
       };
       stateRef.current = nextState;

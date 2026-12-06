@@ -225,6 +225,76 @@ export function backfillMissingSeriesGroups(
 export type DeleteGoalScope = 'single' | 'this-and-future';
 
 /**
+ * Propagates the relative order of recurring goals (`seriesId`) from `sourceDateIso`
+ * to all other editable days (`>= minEditableDateIso`), leaving one-off goals in place.
+ */
+export function propagateRecurringOrderAcrossDays(
+  dayGoals: Record<string, DayGoalItem[]>,
+  sourceDateIso: string,
+  minEditableDateIso: string,
+): {
+  dayGoals: Record<string, DayGoalItem[]>;
+  touchedDates: string[];
+} {
+  const sourceList = dayGoals[sourceDateIso] || [];
+  const sourceOrderRank = new Map<string, number>();
+  for (const item of sourceList) {
+    if (item.seriesId && !sourceOrderRank.has(item.seriesId)) {
+      sourceOrderRank.set(item.seriesId, sourceOrderRank.size);
+    }
+  }
+  if (sourceOrderRank.size < 2) {
+    return { dayGoals, touchedDates: [] };
+  }
+
+  let anyChanged = false;
+  const touchedDates: string[] = [];
+  const nextMap: Record<string, DayGoalItem[]> = { ...dayGoals };
+
+  for (const [d, list] of Object.entries(dayGoals)) {
+    if (d === sourceDateIso || d < minEditableDateIso || list.length < 2) {
+      continue;
+    }
+
+    const matchedIndices: number[] = [];
+    const matchedItems: DayGoalItem[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const sid = list[i].seriesId;
+      if (sid && sourceOrderRank.has(sid)) {
+        matchedIndices.push(i);
+        matchedItems.push(list[i]);
+      }
+    }
+    if (matchedIndices.length < 2) continue;
+
+    const sortedItems = [...matchedItems].sort(
+      (a, b) => sourceOrderRank.get(a.seriesId!)! - sourceOrderRank.get(b.seriesId!)!,
+    );
+
+    const nextList = [...list];
+    let listChanged = false;
+    for (let k = 0; k < matchedIndices.length; k++) {
+      const idx = matchedIndices[k];
+      if (nextList[idx].id !== sortedItems[k].id) {
+        listChanged = true;
+      }
+      nextList[idx] = sortedItems[k];
+    }
+
+    if (listChanged) {
+      anyChanged = true;
+      nextMap[d] = nextList;
+      touchedDates.push(d);
+    }
+  }
+
+  return {
+    dayGoals: anyChanged ? nextMap : dayGoals,
+    touchedDates,
+  };
+}
+
+/**
  * Deletes a goal on `dateIso`.
  * - `scope === 'single'`: removes only `goalId` on `dateIso` (and records `seriesId` in
  *   `dismissedSeriesDates[dateIso]` if it belongs to a `forever` series so it won't re-materialize on that day).
@@ -378,17 +448,28 @@ export function materializeForeverSeriesIntoGoals(params: {
     string,
     {
       earliestDate: string;
+      latestDate: string;
+      latestIndex: number;
       latestItem: DayGoalItem;
     }
   >();
 
   for (const d of sortedDates) {
-    for (const item of dayGoals[d] || []) {
+    const dayItems = dayGoals[d] || [];
+    for (let idx = 0; idx < dayItems.length; idx++) {
+      const item = dayItems[idx];
       if (!item.seriesId) continue;
       const existing = seriesMeta.get(item.seriesId);
       if (!existing) {
-        seriesMeta.set(item.seriesId, { earliestDate: d, latestItem: item });
+        seriesMeta.set(item.seriesId, {
+          earliestDate: d,
+          latestDate: d,
+          latestIndex: idx,
+          latestItem: item,
+        });
       } else {
+        existing.latestDate = d;
+        existing.latestIndex = idx;
         existing.latestItem = item;
       }
     }
@@ -397,6 +478,7 @@ export function materializeForeverSeriesIntoGoals(params: {
   const activeForeverSeries: Array<{
     seriesId: string;
     earliestDate: string;
+    latestIndex: number;
     template: DayGoalItem;
   }> = [];
 
@@ -406,10 +488,13 @@ export function materializeForeverSeriesIntoGoals(params: {
       activeForeverSeries.push({
         seriesId,
         earliestDate: info.earliestDate,
+        latestIndex: info.latestIndex,
         template: info.latestItem,
       });
     }
   }
+
+  activeForeverSeries.sort((a, b) => a.latestIndex - b.latestIndex);
 
   if (activeForeverSeries.length === 0) {
     return { dayGoals, changed: false, affectedDates: [] };
