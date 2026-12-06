@@ -1801,6 +1801,10 @@ html.is-dark-screen .tt-tab-count {
   gap: 8px;
 }
 
+.tt-goals-action-row.is-single {
+  grid-template-columns: 1fr;
+}
+
 .tt-goals-action-btn {
   display: inline-flex;
   align-items: center;

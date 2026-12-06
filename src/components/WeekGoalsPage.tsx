@@ -54,6 +54,29 @@ interface ParsedWeekGoalResponse {
 type PasteMode = { kind: 'new' } | { kind: 'update'; pageId: string } | null;
 
 const SELECTED_WEEK_PAGE_KEY = 'timetrack_selected_week_page_v1';
+const COLLAPSED_CATS_KEY = 'timetrack_wg_collapsed_cats_v1';
+const EXPANDED_GOALS_KEY = 'timetrack_wg_expanded_goals_v1';
+const EXPANDED_CAT_DESCS_KEY = 'timetrack_wg_expanded_cat_descs_v1';
+
+function loadSavedSet(key: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is string => typeof v === 'string'));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSet(key: string, values: Set<string>): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(Array.from(values).slice(-300)));
+  } catch {
+    /* ignore */
+  }
+}
 
 // Same palette as Day Goals folders so the pages feel connected
 const CATEGORY_THEMES = [
@@ -124,9 +147,27 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
 
-  const [collapsedCats, setCollapsedCats] = useState<Set<string>>(() => new Set());
-  const [expandedGoals, setExpandedGoals] = useState<Set<string>>(() => new Set());
-  const [expandedCatDescs, setExpandedCatDescs] = useState<Set<string>>(() => new Set());
+  const [collapsedCats, setCollapsedCats] = useState<Set<string>>(() =>
+    loadSavedSet(COLLAPSED_CATS_KEY)
+  );
+  const [expandedGoals, setExpandedGoals] = useState<Set<string>>(() =>
+    loadSavedSet(EXPANDED_GOALS_KEY)
+  );
+  const [expandedCatDescs, setExpandedCatDescs] = useState<Set<string>>(() =>
+    loadSavedSet(EXPANDED_CAT_DESCS_KEY)
+  );
+
+  useEffect(() => {
+    saveSet(COLLAPSED_CATS_KEY, collapsedCats);
+  }, [collapsedCats]);
+
+  useEffect(() => {
+    saveSet(EXPANDED_GOALS_KEY, expandedGoals);
+  }, [expandedGoals]);
+
+  useEffect(() => {
+    saveSet(EXPANDED_CAT_DESCS_KEY, expandedCatDescs);
+  }, [expandedCatDescs]);
 
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -205,7 +246,6 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
       setSelectedPageId(nextId);
       setPasteMode(null);
       setPasteText('');
-      setExpandedGoals(new Set());
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Failed to import week goals.');
     } finally {
@@ -497,7 +537,7 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
         </div>
 
         <div className="tt-goals-footer">
-          <div className="tt-goals-action-row">
+          <div className={`tt-goals-action-row ${activePage ? '' : 'is-single'}`}>
             {activePage ? (
               <button
                 type="button"
