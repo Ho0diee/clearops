@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { ActionSheet } from './ActionSheet';
+import { AutoGrowInput } from './AutoGrowInput';
 import type { WeekGoalPage } from '../types/tracker';
 import type { SheetSyncStatus } from '../hooks/useTrackerStore';
 
@@ -605,37 +606,37 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
                                 className="wg-inline-form"
                                 onSubmit={handleSaveEditGoal}
                               >
-                                <input
-                                  type="text"
+                                <AutoGrowInput
                                   className="wg-inline-input"
                                   placeholder="Goal title"
                                   value={editingGoal.title}
-                                  onChange={(e) =>
-                                    setEditingGoal({ ...editingGoal, title: e.target.value })
+                                  onChange={(val) =>
+                                    setEditingGoal({ ...editingGoal, title: val })
                                   }
                                   autoFocus
+                                  moveCursorToEndOnMount
                                 />
-                                <textarea
+                                <AutoGrowInput
+                                  multiline
                                   className="wg-inline-textarea"
-                                  rows={3}
                                   placeholder="Description (optional)"
                                   value={editingGoal.description}
-                                  onChange={(e) =>
+                                  onChange={(val) =>
                                     setEditingGoal({
                                       ...editingGoal,
-                                      description: e.target.value,
+                                      description: val,
                                     })
                                   }
                                 />
-                                <textarea
+                                <AutoGrowInput
+                                  multiline
                                   className="wg-inline-textarea"
-                                  rows={2}
                                   placeholder="To achieve (optional)"
                                   value={editingGoal.criteria}
-                                  onChange={(e) =>
+                                  onChange={(val) =>
                                     setEditingGoal({
                                       ...editingGoal,
-                                      criteria: e.target.value,
+                                      criteria: val,
                                     })
                                   }
                                 />
@@ -764,27 +765,26 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
                             className="wg-inline-form"
                             onSubmit={(e) => handleSaveNewGoal(e, cat.id)}
                           >
-                            <input
-                              type="text"
+                            <AutoGrowInput
                               className="wg-inline-input"
                               placeholder="New goal title..."
                               value={newGoalTitle}
-                              onChange={(e) => setNewGoalTitle(e.target.value)}
+                              onChange={setNewGoalTitle}
                               autoFocus
                             />
-                            <textarea
+                            <AutoGrowInput
+                              multiline
                               className="wg-inline-textarea"
-                              rows={2}
                               placeholder="Description (optional)"
                               value={newGoalDesc}
-                              onChange={(e) => setNewGoalDesc(e.target.value)}
+                              onChange={setNewGoalDesc}
                             />
-                            <textarea
+                            <AutoGrowInput
+                              multiline
                               className="wg-inline-textarea"
-                              rows={2}
                               placeholder="To achieve (optional)"
                               value={newGoalCriteria}
-                              onChange={(e) => setNewGoalCriteria(e.target.value)}
+                              onChange={setNewGoalCriteria}
                             />
                             <div className="wg-inline-form-actions">
                               <button
@@ -840,12 +840,12 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
                     onChange={(e) => setNewCatName(e.target.value)}
                     autoFocus
                   />
-                  <textarea
+                  <AutoGrowInput
+                    multiline
                     className="wg-inline-textarea"
-                    rows={2}
                     placeholder="Category description (optional)"
                     value={newCatDesc}
-                    onChange={(e) => setNewCatDesc(e.target.value)}
+                    onChange={setNewCatDesc}
                   />
                   <div className="wg-inline-form-actions">
                     <button
