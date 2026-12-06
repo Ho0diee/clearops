@@ -7,6 +7,7 @@ import {
   fetchCategoriesViaSheetsApi,
   getGoogleAccessToken,
   loadGoogleAuthState,
+  renameCategoryViaSheetsApi,
 } from './_lib/googleSheets.js';
 
 function corsHeaders(request: Request): Record<string, string> {
@@ -219,22 +220,12 @@ export async function POST(request: Request): Promise<Response> {
   const headers = corsHeaders(request);
   try {
     const body = (await request.json().catch(() => ({}))) as {
+      action?: string;
       category?: string;
+      oldCategory?: string;
+      newCategory?: string;
       sheetUrl?: string;
     };
-    const category = typeof body.category === 'string' ? body.category.trim() : '';
-    if (!category) {
-      return Response.json(
-        { ok: false, error: 'Category name cannot be empty.' },
-        { status: 400, headers }
-      );
-    }
-    if (category.length > 100) {
-      return Response.json(
-        { ok: false, error: 'Category name is too long.' },
-        { status: 400, headers }
-      );
-    }
 
     const sheetUrl = (body.sheetUrl || DEFAULT_CATEGORIES_SHEET_URL).trim();
     const spreadsheetId = extractSpreadsheetId(sheetUrl);
@@ -258,6 +249,40 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const accessToken = await getGoogleAccessToken(auth);
+
+    if (body.action === 'rename') {
+      const oldCategory = typeof body.oldCategory === 'string' ? body.oldCategory.trim() : '';
+      const newCategory = typeof body.newCategory === 'string' ? body.newCategory.trim() : '';
+      if (!oldCategory || !newCategory) {
+        return Response.json(
+          { ok: false, error: 'Both oldCategory and newCategory are required.' },
+          { status: 400, headers }
+        );
+      }
+      const { categories } = await renameCategoryViaSheetsApi({
+        spreadsheetId,
+        accessToken,
+        oldCategory,
+        newCategory,
+        gid: extractGidFromUrl(sheetUrl),
+      });
+      return Response.json({ ok: true, categories }, { status: 200, headers });
+    }
+
+    const category = typeof body.category === 'string' ? body.category.trim() : '';
+    if (!category) {
+      return Response.json(
+        { ok: false, error: 'Category name cannot be empty.' },
+        { status: 400, headers }
+      );
+    }
+    if (category.length > 100) {
+      return Response.json(
+        { ok: false, error: 'Category name is too long.' },
+        { status: 400, headers }
+      );
+    }
+
     const { categories, alreadyExists } = await appendCategoryViaSheetsApi({
       spreadsheetId,
       accessToken,

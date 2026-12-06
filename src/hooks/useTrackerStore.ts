@@ -723,10 +723,29 @@ export function useTrackerStore() {
         const loaded = data.categories;
         const nowMs = Date.now();
         const prev = stateRef.current;
+        // Preserve any category actively used on logged entries so renamed/custom categories never vanish
+        const mergedCats: string[] = [];
+        const seenLoaded = new Set<string>();
+        for (const c of loaded) {
+          const clean = c.trim();
+          const k = clean.toLowerCase();
+          if (clean && !seenLoaded.has(k)) {
+            seenLoaded.add(k);
+            mergedCats.push(clean);
+          }
+        }
+        for (const e of prev.entries) {
+          const clean = (e.category || '').trim();
+          const k = clean.toLowerCase();
+          if (clean && !seenLoaded.has(k)) {
+            seenLoaded.add(k);
+            mergedCats.push(clean);
+          }
+        }
         const sameCats =
           prev.sheetUrl === urlToLoad &&
-          loaded.length === prev.categories.length &&
-          loaded.every((c, i) => c === prev.categories[i]);
+          mergedCats.length === prev.categories.length &&
+          mergedCats.every((c, i) => c === prev.categories[i]);
 
         if (sameCats) {
           const syncedOnly: TrackerState = {
@@ -740,14 +759,14 @@ export function useTrackerStore() {
           let nextActive = prev.active;
           if (
             prev.active.mode === 'negative' &&
-            !loaded.includes(prev.active.draftCategory)
+            !mergedCats.includes(prev.active.draftCategory)
           ) {
-            nextActive = { ...prev.active, draftCategory: loaded[0] };
+            nextActive = { ...prev.active, draftCategory: mergedCats[0] };
           }
           const updated: TrackerState = {
             ...prev,
             sheetUrl: urlToLoad,
-            categories: loaded,
+            categories: mergedCats,
             lastCategoriesSyncMs: nowMs,
             active: nextActive,
           };
@@ -1714,76 +1733,84 @@ export function useTrackerStore() {
 
       const oldLower = oldTrim.toLowerCase();
       const nowMs = Date.now();
-      const prev = stateRef.current;
       const affectedDates = new Set<string>();
 
-      const seenCats = new Set<string>();
-      const nextCategories: string[] = [];
-      for (const c of prev.categories) {
-        const mapped = c.trim().toLowerCase() === oldLower ? newTrim : c.trim();
-        const key = mapped.toLowerCase();
-        if (mapped && !seenCats.has(key)) {
-          seenCats.add(key);
-          nextCategories.push(mapped);
+      updateState((prev) => {
+        const seenCats = new Set<string>();
+        const nextCategories: string[] = [];
+        for (const c of prev.categories) {
+          const mapped = c.trim().toLowerCase() === oldLower ? newTrim : c.trim();
+          const key = mapped.toLowerCase();
+          if (mapped && !seenCats.has(key)) {
+            seenCats.add(key);
+            nextCategories.push(mapped);
+          }
         }
-      }
-      if (!seenCats.has(newTrim.toLowerCase())) {
-        nextCategories.push(newTrim);
-      }
+        if (!seenCats.has(newTrim.toLowerCase())) {
+          nextCategories.push(newTrim);
+        }
 
-      const nextEntries = prev.entries.map((entry) => {
-        if (entry.category.trim().toLowerCase() !== oldLower) return entry;
-        affectedDates.add(entry.date);
+        const nextEntries = prev.entries.map((entry) => {
+          if (entry.category.trim().toLowerCase() !== oldLower) return entry;
+          affectedDates.add(entry.date);
+          return {
+            ...entry,
+            category: newTrim,
+            updatedAtMs: nowMs,
+          };
+        });
+
+        let nextActive = prev.active;
+        if (
+          prev.active.mode === 'running' &&
+          prev.active.category.trim().toLowerCase() === oldLower
+        ) {
+          nextActive = { ...prev.active, category: newTrim };
+          affectedDates.add(getLocalDateIso(nowMs));
+        } else if (
+          prev.active.mode === 'negative' &&
+          prev.active.draftCategory.trim().toLowerCase() === oldLower
+        ) {
+          nextActive = { ...prev.active, draftCategory: newTrim };
+        }
+
+        const nextCategoryColors = { ...prev.categoryColors };
+        if (nextCategoryColors[oldLower]) {
+          const preservedColor = nextCategoryColors[oldLower];
+          delete nextCategoryColors[oldLower];
+          nextCategoryColors[newTrim.toLowerCase()] = preservedColor;
+        }
+
         return {
-          ...entry,
-          category: newTrim,
+          ...prev,
+          categories: nextCategories,
+          categoryColors: nextCategoryColors,
+          entries: nextEntries,
+          active: nextActive,
           updatedAtMs: nowMs,
         };
-      });
-
-      let nextActive = prev.active;
-      if (
-        prev.active.mode === 'running' &&
-        prev.active.category.trim().toLowerCase() === oldLower
-      ) {
-        nextActive = { ...prev.active, category: newTrim };
-        affectedDates.add(getLocalDateIso(nowMs));
-      } else if (
-        prev.active.mode === 'negative' &&
-        prev.active.draftCategory.trim().toLowerCase() === oldLower
-      ) {
-        nextActive = { ...prev.active, draftCategory: newTrim };
-      }
-
-      const nextCategoryColors = { ...prev.categoryColors };
-      if (nextCategoryColors[oldLower]) {
-        const preservedColor = nextCategoryColors[oldLower];
-        delete nextCategoryColors[oldLower];
-        nextCategoryColors[newTrim.toLowerCase()] = preservedColor;
-      }
-
-      const nextState: TrackerState = {
-        ...prev,
-        categories: nextCategories,
-        categoryColors: nextCategoryColors,
-        entries: nextEntries,
-        active: nextActive,
-        updatedAtMs: nowMs,
-      };
-      stateRef.current = nextState;
-      saveLocalState(nextState);
-      setState(nextState);
-      if (pushTimerRef.current !== null) {
-        window.clearTimeout(pushTimerRef.current);
-        pushTimerRef.current = null;
-      }
-      void pushToCloud(nextState);
+      }, true);
 
       for (const d of affectedDates) {
         scheduleSheetSync(d, 0);
       }
+
+      // Sync the rename to the Intution Categories Google Sheet so future refreshes keep the new name
+      const sheetUrl = (stateRef.current.sheetUrl || DEFAULT_CATEGORIES_SHEET_URL).trim();
+      void fetch('/api/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'rename',
+          oldCategory: oldTrim,
+          newCategory: newTrim,
+          sheetUrl,
+        }),
+      }).catch(() => {
+        /* ignore offline */
+      });
     },
-    [pushToCloud, scheduleSheetSync]
+    [scheduleSheetSync, updateState]
   );
 
   const renameSubcategory = useCallback(

@@ -326,6 +326,79 @@ export async function appendCategoryViaSheetsApi(params: {
   };
 }
 
+export async function renameCategoryViaSheetsApi(params: {
+  spreadsheetId: string;
+  accessToken: string;
+  oldCategory: string;
+  newCategory: string;
+  gid?: string | null;
+}): Promise<{ categories: string[] }> {
+  const { spreadsheetId, accessToken, gid } = params;
+  const oldTrim = params.oldCategory.trim();
+  const newTrim = params.newCategory.trim();
+  if (!oldTrim || !newTrim) {
+    throw new Error('Category names cannot be empty.');
+  }
+
+  const range = await resolveCategoryRange({ spreadsheetId, accessToken, gid });
+  const getResp = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+      spreadsheetId
+    )}/values/${encodeURIComponent(range)}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!getResp.ok) {
+    throw new Error(`Google Sheets read failed (${getResp.status})`);
+  }
+  const getJson = (await getResp.json()) as { values?: string[][] };
+  const rows = Array.isArray(getJson.values) ? getJson.values : [];
+  const oldLower = oldTrim.toLowerCase();
+  const newLower = newTrim.toLowerCase();
+
+  let replaced = false;
+  let alreadyHasNew = false;
+  const nextRows = rows.map((row) => {
+    const val = (row[0] || '').trim();
+    if (val.toLowerCase() === newLower) alreadyHasNew = true;
+    if (val.toLowerCase() === oldLower) {
+      replaced = true;
+      return [newTrim, ...row.slice(1)];
+    }
+    return row;
+  });
+
+  if (!replaced && !alreadyHasNew) {
+    nextRows.push([newTrim]);
+  }
+
+  const putResp = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+      spreadsheetId
+    )}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`,
+    {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        range,
+        majorDimension: 'ROWS',
+        values: nextRows,
+      }),
+    }
+  );
+  if (!putResp.ok) {
+    const text = await putResp.text();
+    throw new Error(`Google Sheets rename failed (${putResp.status}): ${text.slice(0, 220)}`);
+  }
+
+  const columnA = nextRows.map((r) => (r[0] || '').trim());
+  return { categories: cleanCategoryValues(columnA) };
+}
+
 export interface SheetGoalRow {
   text: string;
   done: boolean;

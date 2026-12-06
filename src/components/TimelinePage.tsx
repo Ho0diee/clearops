@@ -473,12 +473,21 @@ export function TimelinePage({
   };
 
   const editCategories = useMemo(() => {
-    const list = [...categories];
-    if (editCategory && !list.includes(editCategory)) {
-      list.push(editCategory);
-    }
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const push = (raw: string) => {
+      const clean = (raw || '').trim();
+      const key = clean.toLowerCase();
+      if (clean && !seen.has(key)) {
+        seen.add(key);
+        list.push(clean);
+      }
+    };
+    for (const c of categories) push(c);
+    for (const e of entries) push(e.category);
+    push(editCategory);
     return list;
-  }, [categories, editCategory]);
+  }, [categories, entries, editCategory]);
 
   const renderEditForm = (entry: TimeEntry) => {
     const { valid: timesValid } = resolveEditedTimes(entry);
