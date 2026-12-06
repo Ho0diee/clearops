@@ -4801,3 +4801,105 @@ html.is-dark-screen {
   user-select: text;
   -webkit-touch-callout: default;
 }
+
+/* ==========================================================================
+   Repeat picker (simplified)
+   ========================================================================== */
+
+.tt-repeat-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--d-ink-2);
+}
+
+.tt-repeat-status.is-on {
+  color: var(--d-accent-ink);
+}
+
+.tt-repeat-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tt-repeat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--d-line-strong);
+  background: var(--d-surface-2);
+  color: var(--d-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tt-repeat-chip.is-selected {
+  border-color: var(--d-accent);
+  background: var(--d-accent-soft);
+  color: var(--d-accent-ink);
+}
+
+.tt-repeat-chip.is-off {
+  background: transparent;
+  color: var(--d-ink-2);
+}
+
+.tt-repeat-custom-label {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--d-ink-3);
+}
+
+.tt-repeat-day-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.tt-repeat-day {
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--d-line-strong);
+  background: var(--d-surface);
+  color: var(--d-ink-2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tt-repeat-day.is-picked {
+  border-color: var(--d-accent);
+  background: var(--d-accent);
+  color: #0f0f10;
+}
+
+.tt-repeat-save {
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--d-accent);
+  color: #0f0f10;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tt-repeat-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--d-ink-2);
+}

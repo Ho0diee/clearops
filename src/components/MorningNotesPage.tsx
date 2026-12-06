@@ -122,7 +122,44 @@ interface MorningNotesPageProps {
   onSetDayGoalGroupColor: (groupName: string, colorId: string) => void;
 }
 
-const WEEKDAY_SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const;
+const WEEKDAY_SHORT = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'] as const;
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const WEEKDAYS = [1, 2, 3, 4, 5];
+const WEEKENDS = [0, 6];
+
+function sameDaySet(a: number[], b: number[]): boolean {
+  if (a.length !== b.length) return false;
+  const sa = [...a].sort((x, y) => x - y);
+  const sb = [...b].sort((x, y) => x - y);
+  return sa.every((v, i) => v === sb[i]);
+}
+
+function getRecurrenceDays(rec: GoalRecurrence | undefined): number[] {
+  if (!rec || rec.kind === 'none') return [];
+  if (rec.kind === 'daily-until-sunday') return [...ALL_DAYS];
+  return [...rec.days].sort((a, b) => a - b);
+}
+
+function describeRepeatDays(days: number[]): string {
+  const sorted = [...new Set(days)].sort((a, b) => a - b);
+  if (sorted.length === 0) return "Doesn't repeat";
+  if (sorted.length === 7) return 'Every day';
+  if (sameDaySet(sorted, WEEKDAYS)) return 'Every weekday';
+  if (sameDaySet(sorted, WEEKENDS)) return 'Every weekend';
+  if (sorted.length === 1) return `Every ${WEEKDAY_FULL_FOR_DESC[sorted[0]]}`;
+  return `Every ${sorted.map((d) => WEEKDAY_LABELS_FOR_DESC[d]).join(', ')}`;
+}
+
+const WEEKDAY_LABELS_FOR_DESC = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const WEEKDAY_FULL_FOR_DESC = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const WEEKDAY_FULL = [
   'Sunday',
@@ -136,11 +173,12 @@ const WEEKDAY_FULL = [
 
 function formatRecurrenceBadge(rec: GoalRecurrence | undefined): string | null {
   if (!rec || rec.kind !== 'custom-days') return null;
-  const names = [...rec.days]
-    .sort((a, b) => a - b)
-    .map((d) => WEEKDAY_LABELS[d] ?? '')
-    .filter(Boolean);
-  return names.length > 0 ? names.join(', ') : null;
+  const days = getRecurrenceDays(rec);
+  if (days.length === 0 || days.length === 7) return null;
+  if (sameDaySet(days, WEEKDAYS)) return 'Weekdays';
+  if (sameDaySet(days, WEEKENDS)) return 'Weekends';
+  if (days.length === 1) return `${WEEKDAY_LABELS[days[0]]}s`;
+  return days.map((d) => WEEKDAY_LABELS[d] ?? '').filter(Boolean).join(', ');
 }
 
 function getCalendarDayDiff(fromIso: string, toIso: string): number {
@@ -573,11 +611,28 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
       return;
     }
     setOpenRepeatGoalId(goal.id);
-    if (goal.recurrence?.kind === 'custom-days' && goal.recurrence.days.length > 0) {
-      setCustomRepeatDays([...goal.recurrence.days]);
+    setCustomRepeatDays(getRecurrenceDays(goal.recurrence));
+  };
+
+  const applyRepeatDays = (goalId: string, days: number[]) => {
+    const unique = [...new Set(days)].sort((a, b) => a - b);
+    if (unique.length === 0) {
+      onSetDayGoalRecurrence(selectedDate, goalId, { kind: 'none' });
+    } else if (unique.length === 7) {
+      onSetDayGoalRecurrence(selectedDate, goalId, {
+        kind: 'daily-until-sunday',
+        untilDate: repeatUntilSunday,
+        forever: true,
+      });
     } else {
-      setCustomRepeatDays([getDayOfWeek(selectedDate)]);
+      onSetDayGoalRecurrence(selectedDate, goalId, {
+        kind: 'custom-days',
+        days: unique,
+        untilDate: repeatUntilSunday,
+        forever: true,
+      });
     }
+    setOpenRepeatGoalId(null);
   };
 
   const handleOpenGroupPicker = (goal: DayGoalItem) => {
@@ -1319,77 +1374,89 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
           </div>
         )}
 
-        {isRepeatOpen && (
-          <div className="tt-goal-repeat-panel">
-            <div className="tt-goal-repeat-quick">
-              <button
-                type="button"
-                className={`tt-goal-preset-btn ${
-                  goal.recurrence?.kind === 'daily-until-sunday' ? 'is-selected' : ''
-                }`}
-                onClick={() => {
-                  onSetDayGoalRecurrence(selectedDate, goal.id, {
-                    kind: 'daily-until-sunday',
-                    untilDate: repeatUntilSunday,
-                    forever: true,
-                  });
-                  setOpenRepeatGoalId(null);
-                }}
-              >
-                Every day
-              </button>
-              {goal.recurrence && goal.recurrence.kind !== 'none' && (
-                <button
-                  type="button"
-                  className="tt-goal-off-btn"
-                  onClick={() => {
-                    onSetDayGoalRecurrence(selectedDate, goal.id, {
-                      kind: 'none',
-                    });
-                    setOpenRepeatGoalId(null);
-                  }}
-                >
-                  Off
-                </button>
-              )}
-            </div>
+        {isRepeatOpen && (() => {
+          const currentDays = getRecurrenceDays(goal.recurrence);
+          const todayDow = getDayOfWeek(selectedDate);
+          const draftChanged = !sameDaySet(customRepeatDays, currentDays);
+          const draftSkipsThisDay =
+            customRepeatDays.length > 0 && !customRepeatDays.includes(todayDow);
+          const presets: Array<{ label: string; days: number[] }> = [
+            { label: 'Every day', days: ALL_DAYS },
+            { label: 'Weekdays', days: WEEKDAYS },
+            { label: 'Weekends', days: WEEKENDS },
+            { label: `${WEEKDAY_LABELS[todayDow]}s only`, days: [todayDow] },
+          ];
+          return (
+            <div className="tt-goal-repeat-panel">
+              <div className={`tt-repeat-status ${currentDays.length > 0 ? 'is-on' : ''}`}>
+                <Repeat size={14} />
+                <span>{describeRepeatDays(currentDays)}</span>
+              </div>
 
-            <div className="tt-goal-custom-row">
-              <div className="tt-goal-day-pills">
+              <div className="tt-repeat-presets">
+                {presets.map((p) => {
+                  const selected = sameDaySet(currentDays, p.days);
+                  return (
+                    <button
+                      key={p.label}
+                      type="button"
+                      className={`tt-repeat-chip ${selected ? 'is-selected' : ''}`}
+                      onClick={() => applyRepeatDays(goal.id, p.days)}
+                    >
+                      {selected && <Check size={13} strokeWidth={3} />}
+                      <span>{p.label}</span>
+                    </button>
+                  );
+                })}
+                {currentDays.length > 0 && (
+                  <button
+                    type="button"
+                    className="tt-repeat-chip is-off"
+                    onClick={() => applyRepeatDays(goal.id, [])}
+                  >
+                    Don't repeat
+                  </button>
+                )}
+              </div>
+
+              <div className="tt-repeat-custom-label">Or pick specific days</div>
+              <div className="tt-repeat-day-row">
                 {WEEKDAY_SHORT.map((lbl, dIdx) => {
                   const picked = customRepeatDays.includes(dIdx);
                   return (
                     <button
                       key={dIdx}
                       type="button"
-                      className={`tt-goal-day-pill ${picked ? 'is-picked' : ''}`}
+                      className={`tt-repeat-day ${picked ? 'is-picked' : ''}`}
                       onClick={() => handleToggleCustomDay(dIdx)}
                       aria-label={WEEKDAY_LABELS[dIdx]}
+                      aria-pressed={picked}
                     >
                       {lbl}
                     </button>
                   );
                 })}
               </div>
-              <button
-                type="button"
-                className="tt-goal-apply-btn"
-                disabled={customRepeatDays.length === 0}
-                onClick={() => {
-                  onSetDayGoalRecurrence(selectedDate, goal.id, {
-                    kind: 'custom-days',
-                    days: customRepeatDays,
-                    untilDate: repeatUntilSunday,
-                    forever: true,
-                  });
-                  setOpenRepeatGoalId(null);
-                }}
-              >
-                Apply
-              </button>
+
+              {draftChanged && (
+                <>
+                  <button
+                    type="button"
+                    className="tt-repeat-save"
+                    onClick={() => applyRepeatDays(goal.id, customRepeatDays)}
+                  >
+                    Save · {describeRepeatDays(customRepeatDays)}
+                  </button>
+                  {draftSkipsThisDay && (
+                    <p className="tt-repeat-hint">
+                      Heads up: this will remove it from {WEEKDAY_FULL[todayDow]}.
+                    </p>
+                  )}
+                </>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {isNotifyOpen && (
           <div className="tt-goal-notify-panel">
