@@ -32,6 +32,27 @@ interface TrackPageProps {
 
 const NUDGE_MINUTES = [-30, -15, -10, -5, 5] as const;
 
+type DayClockMode = 'since-6am' | 'until-10pm' | 'until-wind-down';
+const DAY_CLOCK_STORAGE_KEY = 'timetrack_day_clock_mode_v1';
+
+function loadDayClockMode(): DayClockMode {
+  if (typeof window === 'undefined') return 'since-6am';
+  try {
+    const raw = window.localStorage.getItem(DAY_CLOCK_STORAGE_KEY);
+    if (raw === 'since-6am' || raw === 'until-10pm' || raw === 'until-wind-down') {
+      return raw;
+    }
+  } catch {
+    /* ignore */
+  }
+  return 'since-6am';
+}
+
+function getLocalTimeMsForDate(nowMs: number, hours: number, minutes: number): number {
+  const dt = new Date(nowMs);
+  return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), hours, minutes, 0, 0).getTime();
+}
+
 export const TrackPage: React.FC<TrackPageProps> = ({
   active,
   categories,
@@ -44,6 +65,7 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   onAddCategory,
 }) => {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [dayClockMode, setDayClockMode] = useState<DayClockMode>(() => loadDayClockMode());
   const [idleCategory, setIdleCategory] = useState<string>(categories[0] || 'Self Inprovement');
   const [idleTask, setIdleTask] = useState<string>('');
   const [idleNotes, setIdleNotes] = useState<string>('');
@@ -90,7 +112,37 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   const sixAmMs = get6AmMsForDate(nowMs);
   const sinceSixAmDiff = nowMs - sixAmMs;
   const isBeforeSixAm = sinceSixAmDiff < 0;
-  const sinceSixAmFormatted = `${isBeforeSixAm ? '-' : ''}${formatHms(sinceSixAmDiff)}`;
+
+  let dayClockLabel = isBeforeSixAm ? 'Until 6 AM' : 'Since 6 AM';
+  let dayClockValue = `${isBeforeSixAm ? '-' : ''}${formatHms(sinceSixAmDiff)}`;
+  if (dayClockMode === 'until-10pm') {
+    const tenPmMs = getLocalTimeMsForDate(nowMs, 22, 0);
+    const diff = tenPmMs - nowMs;
+    dayClockLabel = diff >= 0 ? 'Till 10 PM' : 'Past 10 PM';
+    dayClockValue = formatHms(Math.abs(diff));
+  } else if (dayClockMode === 'until-wind-down') {
+    const windDownMs = getLocalTimeMsForDate(nowMs, 19, 45);
+    const diff = windDownMs - nowMs;
+    dayClockLabel = diff >= 0 ? 'Till Wind Down' : 'Past Wind Down';
+    dayClockValue = formatHms(Math.abs(diff));
+  }
+
+  const cycleDayClockMode = () => {
+    setDayClockMode((prev) => {
+      const next: DayClockMode =
+        prev === 'since-6am'
+          ? 'until-10pm'
+          : prev === 'until-10pm'
+          ? 'until-wind-down'
+          : 'since-6am';
+      try {
+        window.localStorage.setItem(DAY_CLOCK_STORAGE_KEY, next);
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
 
   const currentCategory =
     active.mode === 'running'
@@ -302,10 +354,15 @@ export const TrackPage: React.FC<TrackPageProps> = ({
     <div className={`tk-page ${modeClass}`}>
       <header className="tk-header">
         <h1 className="tk-date">{dateLabel}</h1>
-        <div className="tk-day-clock" aria-label="Time since 6 AM">
-          <span>{isBeforeSixAm ? 'Until 6 AM' : 'Since 6 AM'}</span>
-          <span className="tk-day-clock-value">{sinceSixAmFormatted}</span>
-        </div>
+        <button
+          type="button"
+          className="tk-day-clock"
+          onClick={cycleDayClockMode}
+          aria-label={`${dayClockLabel} ${dayClockValue}. Tap to switch clock mode.`}
+        >
+          <span>{dayClockLabel}</span>
+          <span className="tk-day-clock-value">{dayClockValue}</span>
+        </button>
       </header>
 
       <section className="tk-hero" aria-label="Active task timer">

@@ -2776,10 +2776,22 @@ html.is-dark-screen .tt-tab-count {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
+  padding: 4px 8px;
+  margin: -4px -8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font-family: inherit;
   font-size: 13px;
   font-weight: 500;
   color: var(--d-ink-3);
   white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tk-day-clock:active {
+  background: var(--d-surface-2);
 }
 
 .tk-day-clock-value {
