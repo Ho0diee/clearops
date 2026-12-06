@@ -18,8 +18,8 @@ function buildCorsHeaders(request: Request): Headers {
 
 function shouldSkipDocTab(tabTitle: string, text: string): boolean {
   if (!text || text.trim().length < 20) return true;
-  // Ignore unformatted Week 1 tab per user preference
-  if (/^week\s*1(\b|\s|$)/i.test(tabTitle.trim())) return true;
+  // Ignore unformatted Week 1 tab (e.g. "Dec - Week 1" or "Week 1") per user preference
+  if (/\bweek\s*1(\b|\s|$)/i.test(tabTitle.trim())) return true;
   const firstLine = text.trim().split(/\r?\n/)[0]?.trim() || '';
   if (/^week\s*1\b/i.test(firstLine)) return true;
   return false;
