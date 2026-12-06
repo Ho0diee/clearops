@@ -15,9 +15,11 @@ import {
 import {
   applyGoalRecurrenceToMap,
   backfillMissingSeriesGroups,
+  deleteGoalFromMap,
   makeGoalId,
   materializeForeverSeriesIntoGoals,
   pruneDismissedSeriesDates,
+  type DeleteGoalScope,
 } from '../utils/goalRecurrence.js';
 import {
   computeLocalFireAtMs,
@@ -1345,40 +1347,32 @@ export function useTrackerStore() {
   );
 
   const deleteDayGoal = useCallback(
-    (dateIso: string, goalId: string) => {
+    (dateIso: string, goalId: string, scope: DeleteGoalScope = 'single') => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
       const nowMs = Date.now();
+      let affectedDates: string[] = [dateIso];
       updateState(
         (prev) => {
-          const existingList = prev.dayGoals[dateIso] || [];
-          const removedGoal = existingList.find((g) => g.id === goalId);
-          const filtered = existingList.filter((g) => g.id !== goalId);
-          const nextMap = { ...prev.dayGoals };
-          if (filtered.length > 0) {
-            nextMap[dateIso] = filtered;
-          } else {
-            delete nextMap[dateIso];
-          }
-          let nextDismissed = prev.dismissedSeriesDates || {};
-          if (removedGoal?.seriesId && removedGoal.recurrence?.kind !== 'none' && removedGoal.recurrence?.forever) {
-            const prevIds = nextDismissed[dateIso] || [];
-            if (!prevIds.includes(removedGoal.seriesId)) {
-              nextDismissed = {
-                ...nextDismissed,
-                [dateIso]: [...prevIds, removedGoal.seriesId],
-              };
-            }
-          }
+          const res = deleteGoalFromMap({
+            dayGoals: prev.dayGoals,
+            dismissedSeriesDates: prev.dismissedSeriesDates,
+            dateIso,
+            goalId,
+            scope,
+          });
+          affectedDates = res.affectedDates;
           return {
             ...prev,
-            dayGoals: nextMap,
-            dismissedSeriesDates: nextDismissed,
+            dayGoals: res.dayGoals,
+            dismissedSeriesDates: res.dismissedSeriesDates,
             updatedAtMs: nowMs,
           };
         },
         true
       );
-      scheduleSheetSync(dateIso, 0);
+      for (const d of affectedDates) {
+        scheduleSheetSync(d, 0);
+      }
     },
     [scheduleSheetSync, updateState]
   );

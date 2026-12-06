@@ -25,6 +25,7 @@ import type {
   DayGoalItem,
   GoalRecurrence,
 } from '../types/tracker';
+import type { DeleteGoalScope } from '../utils/goalRecurrence';
 import {
   addDaysIso,
   formatChipDay,
@@ -85,7 +86,7 @@ interface MorningNotesPageProps {
   ) => void;
   onToggleDayGoal: (dateIso: string, goalId: string) => void;
   onUpdateDayGoalText: (dateIso: string, goalId: string, text: string) => void;
-  onDeleteDayGoal: (dateIso: string, goalId: string) => void;
+  onDeleteDayGoal: (dateIso: string, goalId: string, scope?: DeleteGoalScope) => void;
   onEnsureForeverGoalsForDate: (dateIso: string) => void;
   onArchiveMissedDayGoal: (sourceDateIso: string, goalId: string) => void;
   onCarryForwardDayGoal: (
@@ -353,6 +354,10 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   const [openGroupGoalId, setOpenGroupGoalId] = useState<string | null>(null);
   const [openNotifyGoalId, setOpenNotifyGoalId] = useState<string | null>(null);
   const [openMenuGoalId, setOpenMenuGoalId] = useState<string | null>(null);
+  const [deleteGoalSheet, setDeleteGoalSheet] = useState<{
+    dateIso: string;
+    goal: DayGoalItem;
+  } | null>(null);
   const [folderSheet, setFolderSheet] = useState<{ name: string; accent: string } | null>(null);
   const bindLongPress = useLongPress();
   const [notifyTimeDraft, setNotifyTimeDraft] = useState('09:00');
@@ -1231,7 +1236,14 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
               className="tt-goal-menu-btn is-danger"
               onClick={() => {
                 setOpenMenuGoalId(null);
-                onDeleteDayGoal(selectedDate, goal.id);
+                const isRecurring = Boolean(
+                  goal.seriesId || (goal.recurrence && goal.recurrence.kind !== 'none')
+                );
+                if (isRecurring) {
+                  setDeleteGoalSheet({ dateIso: selectedDate, goal });
+                } else {
+                  onDeleteDayGoal(selectedDate, goal.id, 'single');
+                }
               }}
             >
               <Trash2 size={14} />
@@ -1884,6 +1896,35 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
           </div>
         );
       })()}
+
+      {deleteGoalSheet && (
+        <ActionSheet
+          title={deleteGoalSheet.goal.text}
+          subtitle="Delete recurring goal"
+          actions={[
+            {
+              label: 'Delete this day only',
+              icon: <Trash2 size={18} />,
+              onSelect: () => {
+                onDeleteDayGoal(deleteGoalSheet.dateIso, deleteGoalSheet.goal.id, 'single');
+              },
+            },
+            {
+              label: 'Delete this & all future',
+              icon: <Trash2 size={18} />,
+              danger: true,
+              onSelect: () => {
+                onDeleteDayGoal(
+                  deleteGoalSheet.dateIso,
+                  deleteGoalSheet.goal.id,
+                  'this-and-future',
+                );
+              },
+            },
+          ]}
+          onClose={() => setDeleteGoalSheet(null)}
+        />
+      )}
 
       {folderSheet && (
         <ActionSheet

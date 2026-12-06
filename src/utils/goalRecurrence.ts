@@ -222,6 +222,121 @@ export function backfillMissingSeriesGroups(
   return anyChanged ? next : dayGoals;
 }
 
+export type DeleteGoalScope = 'single' | 'this-and-future';
+
+/**
+ * Deletes a goal on `dateIso`.
+ * - `scope === 'single'`: removes only `goalId` on `dateIso` (and records `seriesId` in
+ *   `dismissedSeriesDates[dateIso]` if it belongs to a `forever` series so it won't re-materialize on that day).
+ * - `scope === 'this-and-future'`: removes `goalId` on `dateIso` and all occurrences of the same `seriesId`
+ *   on dates `>= dateIso`, and caps any earlier occurrences (`< dateIso`) to `forever: false` so past history
+ *   stays intact while future dates never re-materialize.
+ */
+export function deleteGoalFromMap(params: {
+  dayGoals: Record<string, DayGoalItem[]>;
+  dismissedSeriesDates?: Record<string, string[]>;
+  dateIso: string;
+  goalId: string;
+  scope?: DeleteGoalScope;
+}): {
+  dayGoals: Record<string, DayGoalItem[]>;
+  dismissedSeriesDates: Record<string, string[]>;
+  affectedDates: string[];
+} {
+  const {
+    dayGoals,
+    dismissedSeriesDates = {},
+    dateIso,
+    goalId,
+    scope = 'single',
+  } = params;
+
+  const existingList = dayGoals[dateIso] || [];
+  const removedGoal = existingList.find((g) => g.id === goalId);
+  const targetSeriesId = removedGoal?.seriesId;
+  const affectedDates = new Set<string>([dateIso]);
+
+  if (scope !== 'this-and-future' || !targetSeriesId) {
+    const filtered = existingList.filter((g) => g.id !== goalId);
+    const nextMap = { ...dayGoals };
+    if (filtered.length > 0) {
+      nextMap[dateIso] = filtered;
+    } else {
+      delete nextMap[dateIso];
+    }
+
+    let nextDismissed = dismissedSeriesDates;
+    if (
+      removedGoal?.seriesId &&
+      removedGoal.recurrence?.kind !== 'none' &&
+      removedGoal.recurrence?.forever !== false
+    ) {
+      const prevIds = nextDismissed[dateIso] || [];
+      if (!prevIds.includes(removedGoal.seriesId)) {
+        nextDismissed = {
+          ...nextDismissed,
+          [dateIso]: [...prevIds, removedGoal.seriesId],
+        };
+      }
+    }
+
+    return {
+      dayGoals: nextMap,
+      dismissedSeriesDates: nextDismissed,
+      affectedDates: Array.from(affectedDates),
+    };
+  }
+
+  const prevDayIso = addDaysIso(dateIso, -1);
+  const nextMap: Record<string, DayGoalItem[]> = {};
+
+  for (const [d, list] of Object.entries(dayGoals)) {
+    if (d >= dateIso) {
+      const kept = list.filter((g) => !(g.id === goalId || g.seriesId === targetSeriesId));
+      if (kept.length !== list.length) {
+        affectedDates.add(d);
+      }
+      if (kept.length > 0) {
+        nextMap[d] = kept;
+      }
+    } else {
+      let changed = false;
+      const capped = list.map((g) => {
+        if (g.seriesId !== targetSeriesId) return g;
+        if (g.recurrence && g.recurrence.kind !== 'none' && g.recurrence.forever !== false) {
+          changed = true;
+          return {
+            ...g,
+            recurrence: {
+              ...g.recurrence,
+              forever: false,
+              untilDate: prevDayIso,
+            },
+          };
+        }
+        return g;
+      });
+      nextMap[d] = changed ? capped : list;
+    }
+  }
+
+  const nextDismissed: Record<string, string[]> = {};
+  for (const [d, ids] of Object.entries(dismissedSeriesDates)) {
+    if (d >= dateIso) {
+      const kept = ids.filter((id) => id !== targetSeriesId);
+      if (kept.length > 0) nextDismissed[d] = kept;
+    } else if (ids.length > 0) {
+      nextDismissed[d] = ids;
+    }
+  }
+
+  return {
+    dayGoals: nextMap,
+    dismissedSeriesDates: nextDismissed,
+    affectedDates: Array.from(affectedDates),
+  };
+}
+
 export function pruneDismissedSeriesDates(
   dismissed: Record<string, string[]> | undefined,
   todayIso: string,
