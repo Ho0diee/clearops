@@ -401,6 +401,7 @@ export async function renameCategoryViaSheetsApi(params: {
 
 export const ADCG_SCHEDULE_SHEET_ID = '1QFkBP3981qxSyRvYXMIzGhlwx1cu0sZlPD4xYtzcwOg';
 const ADCG_WORKED_TAB = 'Worked Hours';
+const ADCG_WORKED_SHEET_ID = 1399936394;
 
 interface AdcgWeekSlot {
   startDateIso: string; // Monday of that week
@@ -420,6 +421,8 @@ const ADCG_DAY_COLS = ['B', 'C', 'D', 'E', 'F', 'G', 'H'] as const;
 
 export function resolveAdcgWorkedCells(dateIso: string): {
   col: string;
+  colIndex: number;
+  timeRowIndex: number;
   timeCell: string;
   hoursCell: string;
   emptyLabel: string;
@@ -442,6 +445,8 @@ export function resolveAdcgWorkedCells(dateIso: string): {
           : '—';
       return {
         col,
+        colIndex: diffDays + 1, // B=1 .. H=7
+        timeRowIndex: wk.timeRow - 1, // 0-based row index
         timeCell: `'${ADCG_WORKED_TAB}'!${col}${wk.timeRow}`,
         hoursCell: `'${ADCG_WORKED_TAB}'!${col}${wk.hoursRow}`,
         emptyLabel,
@@ -470,6 +475,8 @@ export async function syncAdcgWorkedHoursToSheet(params: {
     duration?: string;
     durationMs?: number;
     category: string;
+    task?: string;
+    notes?: string;
   }>;
 }): Promise<{ synced: boolean; hours: number; cell?: string }> {
   const target = resolveAdcgWorkedCells(params.dateIso);
@@ -486,6 +493,8 @@ export async function syncAdcgWorkedHoursToSheet(params: {
 
   let totalHours = 0;
   const ranges: string[] = [];
+  const noteBlocks: string[] = [];
+
   for (const e of adcgEntries) {
     if (typeof e.durationMs === 'number' && Number.isFinite(e.durationMs) && e.durationMs > 0) {
       totalHours += e.durationMs / 3_600_000;
@@ -494,13 +503,28 @@ export async function syncAdcgWorkedHoursToSheet(params: {
     }
     const s = e.startTime.trim();
     const end = e.endTime.trim();
-    if (s && end) {
-      ranges.push(`${s} – ${end}`);
+    const rangeLabel = s && end ? `${s} – ${end}` : '';
+    if (rangeLabel) {
+      ranges.push(rangeLabel);
+    }
+
+    const durLabel = (e.duration || '').trim();
+    const task = (e.task || '').trim();
+    const notes = (e.notes || '').trim();
+    const lines: string[] = [];
+    if (rangeLabel) {
+      lines.push(durLabel ? `${rangeLabel} (${durLabel})` : rangeLabel);
+    }
+    if (task) lines.push(`Task: ${task}`);
+    if (notes) lines.push(notes);
+    if (lines.length > 0) {
+      noteBlocks.push(lines.join('\n'));
     }
   }
 
   const roundedHours = Math.round(totalHours * 100) / 100;
   const timeText = ranges.length > 0 ? ranges.join(', ') : target.emptyLabel;
+  const cellNote = noteBlocks.join('\n\n');
 
   const resp = await fetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
@@ -526,6 +550,37 @@ export async function syncAdcgWorkedHoursToSheet(params: {
     const errText = await resp.text();
     throw new Error(`ADCG Worked Hours sync failed (${resp.status}): ${errText.slice(0, 200)}`);
   }
+
+  // Attach (or clear) the Google Sheets cell note on that day's time cell
+  await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+      ADCG_SCHEDULE_SHEET_ID
+    )}:batchUpdate`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        requests: [
+          {
+            updateCells: {
+              range: {
+                sheetId: ADCG_WORKED_SHEET_ID,
+                startRowIndex: target.timeRowIndex,
+                endRowIndex: target.timeRowIndex + 1,
+                startColumnIndex: target.colIndex,
+                endColumnIndex: target.colIndex + 1,
+              },
+              rows: [{ values: [{ note: cellNote }] }],
+              fields: 'note',
+            },
+          },
+        ],
+      }),
+    }
+  );
 
   return { synced: true, hours: roundedHours, cell: target.hoursCell };
 }
