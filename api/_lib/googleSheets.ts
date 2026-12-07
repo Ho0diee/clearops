@@ -412,9 +412,9 @@ interface AdcgWeekSlot {
 const ADCG_SPRINT_WEEKS: AdcgWeekSlot[] = [
   { startDateIso: '2026-12-07', timeRow: 10, hoursRow: 11 },
   { startDateIso: '2026-12-14', timeRow: 14, hoursRow: 15 },
-  { startDateIso: '2026-12-21', timeRow: 17, hoursRow: 18 },
-  { startDateIso: '2026-12-28', timeRow: 20, hoursRow: 21 },
-  { startDateIso: '2027-01-04', timeRow: 23, hoursRow: 24 },
+  { startDateIso: '2026-12-21', timeRow: 18, hoursRow: 19 },
+  { startDateIso: '2026-12-28', timeRow: 22, hoursRow: 23 },
+  { startDateIso: '2027-01-04', timeRow: 26, hoursRow: 27 },
 ];
 
 const ADCG_DAY_COLS = ['B', 'C', 'D', 'E', 'F', 'G', 'H'] as const;
@@ -523,7 +523,7 @@ export async function syncAdcgWorkedHoursToSheet(params: {
   }
 
   const roundedHours = Math.round(totalHours * 100) / 100;
-  const timeText = ranges.length > 0 ? ranges.join(', ') : target.emptyLabel;
+  const timeText = ranges.length > 0 ? ranges.join('\n') : target.emptyLabel;
   const cellNote = noteBlocks.join('\n\n');
 
   const resp = await fetch(
