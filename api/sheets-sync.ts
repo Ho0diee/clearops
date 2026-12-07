@@ -7,6 +7,7 @@ import {
   extractSpreadsheetId,
   getGoogleAccessToken,
   loadGoogleAuthState,
+  syncAdcgWorkedHoursToSheet,
   syncDayTabToGoogleSheet,
   type SheetGoalRow,
 } from './_lib/googleSheets.js';
@@ -15,6 +16,7 @@ interface SheetRowInput {
   startTime: string;
   endTime: string;
   duration?: string;
+  durationMs?: number;
   category: string;
   task: string;
   notes: string;
@@ -129,6 +131,18 @@ export async function POST(request: Request): Promise<Response> {
       goals,
     });
 
+    // Also sync completed ADCG hours onto the ADCG Work Schedule "Worked Hours" tab
+    let adcgSync: { synced: boolean; hours: number; cell?: string } | undefined;
+    try {
+      adcgSync = await syncAdcgWorkedHoursToSheet({
+        accessToken,
+        dateIso,
+        entries: Array.isArray(body.entries) ? body.entries : [],
+      });
+    } catch {
+      /* non-fatal: keep main daily log sync successful */
+    }
+
     return Response.json(
       {
         ok: true,
@@ -136,6 +150,7 @@ export async function POST(request: Request): Promise<Response> {
         createdTab: result.createdTab,
         rowCount: result.rowCount,
         goalCount: result.goalCount,
+        adcgSync,
       },
       { status: 200, headers }
     );

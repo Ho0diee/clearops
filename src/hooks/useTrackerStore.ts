@@ -817,14 +817,26 @@ export function useTrackerStore() {
         .filter((e) => e.date === dateIso)
         .sort((a, b) => a.startMs - b.startMs);
 
-      const rows = dayEntries.map((e) => ({
-        startTime: formatShortTime(e.startMs),
-        endTime: formatShortTime(e.endMs),
-        duration: formatDurationBrief(Math.max(0, e.endMs - e.startMs)),
-        category: e.category,
-        task: e.task || '',
-        notes: e.notes || '',
-      }));
+      const rows: Array<{
+        startTime: string;
+        endTime: string;
+        duration: string;
+        durationMs?: number;
+        category: string;
+        task: string;
+        notes: string;
+      }> = dayEntries.map((e) => {
+        const durMs = Math.max(0, e.endMs - e.startMs);
+        return {
+          startTime: formatShortTime(e.startMs),
+          endTime: formatShortTime(e.endMs),
+          duration: formatDurationBrief(durMs),
+          durationMs: durMs,
+          category: e.category,
+          task: e.task || '',
+          notes: e.notes || '',
+        };
+      });
 
       const todayIso = getLocalDateIso();
       if (dateIso === todayIso && snap.active.mode === 'running') {

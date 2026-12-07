@@ -399,6 +399,137 @@ export async function renameCategoryViaSheetsApi(params: {
   return { categories: cleanCategoryValues(columnA) };
 }
 
+export const ADCG_SCHEDULE_SHEET_ID = '1QFkBP3981qxSyRvYXMIzGhlwx1cu0sZlPD4xYtzcwOg';
+const ADCG_WORKED_TAB = 'Worked Hours';
+
+interface AdcgWeekSlot {
+  startDateIso: string; // Monday of that week
+  timeRow: number;
+  hoursRow: number;
+}
+
+const ADCG_SPRINT_WEEKS: AdcgWeekSlot[] = [
+  { startDateIso: '2026-12-07', timeRow: 10, hoursRow: 11 },
+  { startDateIso: '2026-12-14', timeRow: 14, hoursRow: 15 },
+  { startDateIso: '2026-12-21', timeRow: 17, hoursRow: 18 },
+  { startDateIso: '2026-12-28', timeRow: 20, hoursRow: 21 },
+  { startDateIso: '2027-01-04', timeRow: 23, hoursRow: 24 },
+];
+
+const ADCG_DAY_COLS = ['B', 'C', 'D', 'E', 'F', 'G', 'H'] as const;
+
+export function resolveAdcgWorkedCells(dateIso: string): {
+  col: string;
+  timeCell: string;
+  hoursCell: string;
+  emptyLabel: string;
+} | null {
+  const m = dateIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const targetUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+
+  for (const wk of ADCG_SPRINT_WEEKS) {
+    const [wy, wm, wd] = wk.startDateIso.split('-').map(Number);
+    const weekStartUtc = Date.UTC(wy, wm - 1, wd);
+    const diffDays = Math.round((targetUtc - weekStartUtc) / 86_400_000);
+    if (diffDays >= 0 && diffDays <= 6) {
+      const col = ADCG_DAY_COLS[diffDays];
+      const emptyLabel =
+        dateIso === '2026-12-25'
+          ? 'Holiday OFF'
+          : diffDays === 6 && dateIso !== '2027-01-10'
+          ? 'Scheduled OFF'
+          : '—';
+      return {
+        col,
+        timeCell: `'${ADCG_WORKED_TAB}'!${col}${wk.timeRow}`,
+        hoursCell: `'${ADCG_WORKED_TAB}'!${col}${wk.hoursRow}`,
+        emptyLabel,
+      };
+    }
+  }
+  return null;
+}
+
+function parseDurationHoursFallback(durationStr?: string): number {
+  if (!durationStr) return 0;
+  let hours = 0;
+  const hMatch = durationStr.match(/(\d+(?:\.\d+)?)\s*h/i);
+  const mMatch = durationStr.match(/(\d+(?:\.\d+)?)\s*m/i);
+  if (hMatch) hours += Number(hMatch[1]) || 0;
+  if (mMatch) hours += (Number(mMatch[1]) || 0) / 60;
+  return hours;
+}
+
+export async function syncAdcgWorkedHoursToSheet(params: {
+  accessToken: string;
+  dateIso: string;
+  entries: Array<{
+    startTime: string;
+    endTime: string;
+    duration?: string;
+    durationMs?: number;
+    category: string;
+  }>;
+}): Promise<{ synced: boolean; hours: number; cell?: string }> {
+  const target = resolveAdcgWorkedCells(params.dateIso);
+  if (!target) {
+    return { synced: false, hours: 0 };
+  }
+
+  // Only count completed ADCG entries (exclude live "In progress" row)
+  const adcgEntries = params.entries.filter(
+    (e) =>
+      e.category.trim().toLowerCase() === 'adcg' &&
+      e.endTime.trim().toLowerCase() !== 'live'
+  );
+
+  let totalHours = 0;
+  const ranges: string[] = [];
+  for (const e of adcgEntries) {
+    if (typeof e.durationMs === 'number' && Number.isFinite(e.durationMs) && e.durationMs > 0) {
+      totalHours += e.durationMs / 3_600_000;
+    } else {
+      totalHours += parseDurationHoursFallback(e.duration);
+    }
+    const s = e.startTime.trim();
+    const end = e.endTime.trim();
+    if (s && end) {
+      ranges.push(`${s} – ${end}`);
+    }
+  }
+
+  const roundedHours = Math.round(totalHours * 100) / 100;
+  const timeText = ranges.length > 0 ? ranges.join(', ') : target.emptyLabel;
+
+  const resp = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+      ADCG_SCHEDULE_SHEET_ID
+    )}/values:batchUpdate`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        valueInputOption: 'USER_ENTERED',
+        data: [
+          { range: target.timeCell, values: [[timeText]] },
+          { range: target.hoursCell, values: [[roundedHours]] },
+        ],
+      }),
+    }
+  );
+
+  if (!resp.ok) {
+    const errText = await resp.text();
+    throw new Error(`ADCG Worked Hours sync failed (${resp.status}): ${errText.slice(0, 200)}`);
+  }
+
+  return { synced: true, hours: roundedHours, cell: target.hoursCell };
+}
+
 export interface SheetGoalRow {
   text: string;
   done: boolean;
