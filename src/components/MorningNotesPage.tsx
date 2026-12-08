@@ -7,9 +7,11 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Flag,
   FolderPlus,
   GripVertical,
   History,
+  Lightbulb,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -125,6 +127,10 @@ interface MorningNotesPageProps {
   onRenameDayGoalGroup: (dateIso: string, oldGroup: string, newGroup: string) => void;
   goalGroupColors: Record<string, string>;
   onSetDayGoalGroupColor: (groupName: string, colorId: string) => void;
+  weekGoalsCount?: number;
+  ideasCount?: number;
+  onOpenWeekGoals?: () => void;
+  onOpenIdeas?: () => void;
 }
 
 const WEEKDAY_SHORT = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'] as const;
@@ -372,6 +378,10 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   onRenameDayGoalGroup,
   goalGroupColors,
   onSetDayGoalGroupColor,
+  weekGoalsCount = 0,
+  ideasCount = 0,
+  onOpenWeekGoals,
+  onOpenIdeas,
 }) => {
   const todayIso = getLocalDateIso();
   const nextSundayIso = useMemo(() => getNextSundayIso(todayIso), [todayIso]);
@@ -1939,6 +1949,47 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
           )}
         </div>
       </section>
+
+      {(onOpenWeekGoals || onOpenIdeas) && (
+        <div className="tt-goals-subpages" aria-label="More goal views">
+          {onOpenWeekGoals && (
+            <button
+              type="button"
+              className="tt-goals-subpage-btn"
+              onClick={onOpenWeekGoals}
+            >
+              <span className="tt-goals-subpage-icon is-week">
+                <Flag size={16} />
+              </span>
+              <span className="tt-goals-subpage-text">
+                <span className="tt-goals-subpage-title">Week Goals</span>
+                <span className="tt-goals-subpage-sub">
+                  {weekGoalsCount === 1 ? '1 active week' : `${weekGoalsCount} active weeks`}
+                </span>
+              </span>
+              <ChevronRight size={16} className="tt-goals-subpage-chev" />
+            </button>
+          )}
+          {onOpenIdeas && (
+            <button
+              type="button"
+              className="tt-goals-subpage-btn"
+              onClick={onOpenIdeas}
+            >
+              <span className="tt-goals-subpage-icon is-ideas">
+                <Lightbulb size={16} />
+              </span>
+              <span className="tt-goals-subpage-text">
+                <span className="tt-goals-subpage-title">Ideas</span>
+                <span className="tt-goals-subpage-sub">
+                  {ideasCount === 1 ? '1 open idea' : `${ideasCount} open ideas`}
+                </span>
+              </span>
+              <ChevronRight size={16} className="tt-goals-subpage-chev" />
+            </button>
+          )}
+        </div>
+      )}
 
       {activeDrag && (() => {
         let hintText: string | null = null;

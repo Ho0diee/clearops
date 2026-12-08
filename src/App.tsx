@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Flag, Lightbulb, List, Target, Timer } from 'lucide-react';
+import { List, Target, Timer } from 'lucide-react';
 import { useTrackerStore } from './hooks/useTrackerStore';
 import { useWakeLock } from './hooks/useWakeLock';
 import { TrackPage } from './components/TrackPage';
@@ -285,6 +285,7 @@ export const App: React.FC = () => {
             projects={state.ideaProjects ?? []}
             onUpdateIdeasData={updateIdeasData}
             onAddToDay={(dateIso, title) => addDayGoals(dateIso, [title])}
+            onBack={() => setPage('morning')}
           />
         ) : page === 'week' ? (
           <WeekGoalsPage
@@ -303,6 +304,7 @@ export const App: React.FC = () => {
             onRenamePage={renameWeekGoalPage}
             onSetArchived={setWeekGoalPageArchived}
             onAddToDay={(dateIso, title) => addDayGoals(dateIso, [title])}
+            onBack={() => setPage('morning')}
           />
         ) : (
           <MorningNotesPage
@@ -327,6 +329,10 @@ export const App: React.FC = () => {
             onRenameDayGoalGroup={renameDayGoalGroup}
             goalGroupColors={state.goalGroupColors}
             onSetDayGoalGroupColor={setDayGoalGroupColor}
+            weekGoalsCount={(state.weekGoals ?? []).filter((w) => !w.archived).length}
+            ideasCount={(state.ideas ?? []).filter((i) => i.status !== 'completed').length}
+            onOpenWeekGoals={() => setPage('week')}
+            onOpenIdeas={() => setPage('ideas')}
           />
         )}
       </main>
@@ -352,7 +358,9 @@ export const App: React.FC = () => {
           </button>
           <button
             type="button"
-            className={`tt-tab ${page === 'morning' ? 'is-active' : ''}`}
+            className={`tt-tab ${
+              page === 'morning' || page === 'week' || page === 'ideas' ? 'is-active' : ''
+            }`}
             onClick={() => {
               setMorningInitialDay(undefined);
               setMorningInitialDate(undefined);
@@ -360,23 +368,7 @@ export const App: React.FC = () => {
             }}
           >
             <Target size={20} />
-            <span>Day Goals</span>
-          </button>
-          <button
-            type="button"
-            className={`tt-tab ${page === 'week' ? 'is-active' : ''}`}
-            onClick={() => setPage('week')}
-          >
-            <Flag size={20} />
-            <span>Week</span>
-          </button>
-          <button
-            type="button"
-            className={`tt-tab ${page === 'ideas' ? 'is-active' : ''}`}
-            onClick={() => setPage('ideas')}
-          >
-            <Lightbulb size={20} />
-            <span>Ideas</span>
+            <span>Goals</span>
           </button>
         </div>
       </nav>

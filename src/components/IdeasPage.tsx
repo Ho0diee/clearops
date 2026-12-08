@@ -7,6 +7,7 @@ import {
   CalendarPlus,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronUp,
   DollarSign,
   FolderPlus,
@@ -34,6 +35,7 @@ interface IdeasPageProps {
   projects: string[];
   onUpdateIdeasData: (updater: (prev: IdeasData) => IdeasData) => void;
   onAddToDay: (dateIso: string, title: string) => void;
+  onBack?: () => void;
 }
 
 const LEGACY_IMPORTED_KEY = 'timetrack_legacy_ideas_checked_v2';
@@ -112,6 +114,7 @@ export const IdeasPage: React.FC<IdeasPageProps> = ({
   projects,
   onUpdateIdeasData,
   onAddToDay,
+  onBack,
 }) => {
   const folders = projects.length > 0 ? projects : ['Personal'];
 
@@ -402,6 +405,14 @@ export const IdeasPage: React.FC<IdeasPageProps> = ({
 
   return (
     <div className="tt-page tt-morning-page wg-page id-page">
+      {onBack && (
+        <div className="tt-subpage-back-row">
+          <button type="button" className="tt-subpage-back-btn" onClick={onBack}>
+            <ChevronLeft size={16} />
+            <span>Day Goals</span>
+          </button>
+        </div>
+      )}
       <div className="tt-goals-nav">
         <div className="tt-goals-date-btn" style={{ flex: 1 }}>
           <h1 className="tt-morning-date">Ideas</h1>

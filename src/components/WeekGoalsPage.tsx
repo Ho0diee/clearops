@@ -61,6 +61,7 @@ interface WeekGoalsPageProps {
   onRenamePage: (pageId: string, title: string) => void;
   onSetArchived: (pageId: string, archived: boolean) => void;
   onAddToDay: (dateIso: string, title: string) => void;
+  onBack?: () => void;
 }
 
 interface ParsedWeekGoalResponse {
@@ -151,6 +152,7 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
   onRenamePage,
   onSetArchived,
   onAddToDay,
+  onBack,
 }) => {
   // Active weeks in chronological order (oldest → newest) so ← goes back in time
   const activeWeeks = useMemo(
@@ -393,6 +395,14 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
 
   return (
     <div className="tt-page tt-morning-page wg-page">
+      {onBack && (
+        <div className="tt-subpage-back-row">
+          <button type="button" className="tt-subpage-back-btn" onClick={onBack}>
+            <ChevronLeft size={16} />
+            <span>Day Goals</span>
+          </button>
+        </div>
+      )}
       {/* Header — mirrors the Day Goals date navigator */}
       <div className="tt-goals-nav">
         <button
