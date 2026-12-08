@@ -3271,6 +3271,7 @@ html.is-dark-screen .tt-tab-count {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .tk-chip:active {

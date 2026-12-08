@@ -4,6 +4,8 @@ import WebKit
 
 final class LiveActivityBridge: NSObject, WKScriptMessageHandler {
   private var lastPayloadKey: String = ""
+  private var generation: Int = 0
+  private var activeTask: Task<Void, Never>?
 
   func userContentController(
     _ userContentController: WKUserContentController,
@@ -18,8 +20,8 @@ final class LiveActivityBridge: NSObject, WKScriptMessageHandler {
 
     if mode == "idle" {
       lastPayloadKey = "idle"
-      Task {
-        await endAllActivities()
+      enqueue {
+        await self.endAllActivities()
       }
       return
     }
@@ -31,11 +33,22 @@ final class LiveActivityBridge: NSObject, WKScriptMessageHandler {
     let tsMs = (mode == "running" ? dict["startedAtMs"] : dict["stoppedAtMs"]) as? Double
     let startDate = tsMs != nil ? Date(timeIntervalSince1970: tsMs! / 1000.0) : Date()
 
+    // Never display a forgotten/corrupted timer older than 18 hours
+    if Date().timeIntervalSince(startDate) > 18 * 3600 {
+      lastPayloadKey = "idle"
+      enqueue {
+        await self.endAllActivities()
+      }
+      return
+    }
+
     let cleanCategory = (category?.isEmpty == false) ? category! : (mode == "running" ? "Tracking" : "Stopped")
     let cleanTask = (task?.isEmpty == false) ? task! : (mode == "running" ? cleanCategory : "Switch to next task")
 
     let key = "\(mode)|\(cleanCategory)|\(cleanTask)|\(Int(startDate.timeIntervalSince1970))"
-    if key == lastPayloadKey { return }
+    if key == lastPayloadKey && !Activity<IntuitionTimerAttributes>.activities.isEmpty {
+      return
+    }
     lastPayloadKey = key
 
     let state = IntuitionTimerAttributes.ContentState(
@@ -45,15 +58,29 @@ final class LiveActivityBridge: NSObject, WKScriptMessageHandler {
       startDate: startDate
     )
 
-    Task {
-      await startOrUpdateActivity(state: state)
+    enqueue {
+      await self.startOrUpdateActivity(state: state)
+    }
+  }
+
+  /// Serializes Live Activity updates in strict order so an older async update
+  /// can never finish after a newer Stop/Switch and resurrect an outdated task.
+  private func enqueue(_ work: @escaping () async -> Void) {
+    generation += 1
+    let currentGen = generation
+    let previousTask = activeTask
+    activeTask = Task {
+      await previousTask?.value
+      guard currentGen == self.generation else { return }
+      await work()
     }
   }
 
   private func startOrUpdateActivity(state: IntuitionTimerAttributes.ContentState) async {
     guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
-    let content = ActivityContent(state: state, staleDate: nil)
+    let staleDate = Date().addingTimeInterval(12 * 3600)
+    let content = ActivityContent(state: state, staleDate: staleDate)
     let existing = Activity<IntuitionTimerAttributes>.activities
 
     if let first = existing.first {

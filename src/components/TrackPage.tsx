@@ -582,7 +582,15 @@ export const TrackPage: React.FC<TrackPageProps> = ({
                   key={s.task}
                   type="button"
                   className="tk-chip"
-                  onClick={() => handleTaskChange(s.task)}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    handleTaskChange(s.task);
+                  }}
+                  onClick={(e) => {
+                    if (e.detail === 0) {
+                      handleTaskChange(s.task);
+                    }
+                  }}
                 >
                   <span className="tk-chip-text">{s.task}</span>
                   <span className="tk-chip-count">{s.count}</span>

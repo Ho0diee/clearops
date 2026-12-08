@@ -1099,8 +1099,11 @@ export function useTrackerStore() {
   useEffect(() => {
     const quietRefresh = () => {
       if (document.visibilityState !== 'visible') return;
+      syncIosLiveActivity(stateRef.current.active, true);
       if (Date.now() - lastCloudPullMsRef.current >= 5_000) {
-        void pullFromCloud();
+        void pullFromCloud().then(() => {
+          syncIosLiveActivity(stateRef.current.active, true);
+        });
       }
       if (!authRef.current.connected) return;
       if (Date.now() - lastCatFetchMsRef.current < 60_000) return;
