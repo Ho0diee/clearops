@@ -171,6 +171,17 @@ export async function POST(request: Request): Promise<Response> {
       ) {
         winning = { ...winning, weekGoals: existingWeekGoals };
       }
+
+      if (
+        existing.categorySubcategories &&
+        Object.keys(existing.categorySubcategories).length > 0 &&
+        !winning.categorySubcategories
+      ) {
+        winning = {
+          ...winning,
+          categorySubcategories: existing.categorySubcategories,
+        };
+      }
     }
 
     if (winning !== existing) {

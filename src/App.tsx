@@ -237,6 +237,7 @@ export const App: React.FC = () => {
     renameSubcategory,
     setCategoryColor,
     addCategory,
+    addSubcategory,
   } = useTrackerStore();
 
   const todayCount = useMemo(() => {
@@ -259,6 +260,7 @@ export const App: React.FC = () => {
           <TrackPage
             active={state.active}
             categories={state.categories}
+            categorySubcategories={state.categorySubcategories}
             entries={state.entries}
             onStart={handleStart}
             onStop={stopTimer}
@@ -266,6 +268,7 @@ export const App: React.FC = () => {
             onResetToIdle={resetNegativeToIdle}
             onAdjustActiveBoundary={adjustActiveBoundary}
             onAddCategory={addCategory}
+            onAddSubcategory={addSubcategory}
           />
         ) : page === 'timeline' ? (
           <TimelinePage
@@ -273,11 +276,13 @@ export const App: React.FC = () => {
             active={state.active}
             categories={state.categories}
             categoryColors={state.categoryColors}
+            categorySubcategories={state.categorySubcategories}
             onUpdateEntry={updateEntry}
             onDeleteEntry={deleteEntry}
             onRenameCategory={renameCategory}
             onRenameSubcategory={renameSubcategory}
             onSetCategoryColor={setCategoryColor}
+            onAddSubcategory={addSubcategory}
           />
         ) : page === 'ideas' ? (
           <IdeasPage

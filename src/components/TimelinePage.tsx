@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { AutoGrowInput } from './AutoGrowInput';
 import { ActionSheet } from './ActionSheet';
+import { getSubcategoriesForCategory } from '../utils/defaultSubcategories';
 import { useLongPress } from '../hooks/useLongPress';
 import { DayTimelineSheet, type DayTimelineItem } from './DayTimelineSheet';
 import { ActiveSession, TimeEntry } from '../types/tracker';
@@ -41,6 +42,7 @@ interface TimelinePageProps {
   active: ActiveSession;
   categories: string[];
   categoryColors: Record<string, string>;
+  categorySubcategories?: Record<string, string[]>;
   onUpdateEntry: (
     id: string,
     patch: {
@@ -62,6 +64,7 @@ interface TimelinePageProps {
     newSubcategory: string,
   ) => void;
   onSetCategoryColor: (categoryName: string, colorId: string) => void;
+  onAddSubcategory?: (category: string, name: string) => string | null;
 }
 
 type DayLogViewMode = 'by-time' | 'by-category';
@@ -130,11 +133,13 @@ export function TimelinePage({
   active,
   categories,
   categoryColors,
+  categorySubcategories,
   onUpdateEntry,
   onDeleteEntry,
   onRenameCategory,
   onRenameSubcategory,
   onSetCategoryColor,
+  onAddSubcategory,
 }: TimelinePageProps) {
   const [selectedDate, setSelectedDate] = useState<string>(() =>
     loadPersistedSelectedDate('timetrack_timeline_selected_date_v1')
@@ -165,6 +170,8 @@ export function TimelinePage({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editCategory, setEditCategory] = useState('');
   const [editTask, setEditTask] = useState('');
+  const [editAddingSubcat, setEditAddingSubcat] = useState(false);
+  const [editNewSubcat, setEditNewSubcat] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editStartTime, setEditStartTime] = useState('');
   const [editEndTime, setEditEndTime] = useState('');
@@ -489,6 +496,19 @@ export function TimelinePage({
     return list;
   }, [categories, entries, editCategory]);
 
+  const editLockedSubcategories = useMemo(() => {
+    const list = getSubcategoriesForCategory(
+      editCategory,
+      categorySubcategories,
+      entries
+    );
+    const trimmed = editTask.trim();
+    if (trimmed && !list.some((s) => s.toLowerCase() === trimmed.toLowerCase())) {
+      return [trimmed, ...list];
+    }
+    return list;
+  }, [editCategory, categorySubcategories, entries, editTask]);
+
   const renderEditForm = (entry: TimeEntry) => {
     const { valid: timesValid } = resolveEditedTimes(entry);
 
@@ -522,7 +542,23 @@ export function TimelinePage({
         <select
           className="tt-select tt-select-sm"
           value={editCategory}
-          onChange={(e) => setEditCategory(e.target.value)}
+          onChange={(e) => {
+            const nextCat = e.target.value;
+            setEditCategory(nextCat);
+            setEditAddingSubcat(false);
+            setEditNewSubcat('');
+            const allowed = getSubcategoriesForCategory(
+              nextCat,
+              categorySubcategories,
+              entries
+            );
+            if (
+              editTask.trim() &&
+              !allowed.some((s) => s.toLowerCase() === editTask.trim().toLowerCase())
+            ) {
+              setEditTask('');
+            }
+          }}
           aria-label="Category"
         >
           {editCategories.map((c) => (
@@ -531,13 +567,74 @@ export function TimelinePage({
             </option>
           ))}
         </select>
-        <AutoGrowInput
-          className="tt-input"
-          value={editTask}
-          onChange={setEditTask}
-          placeholder="Task"
-          aria-label="Exact task"
-        />
+        <div className="tk-subcat-grid is-compact" role="radiogroup" aria-label={`Tasks for ${editCategory}`}>
+          {editLockedSubcategories.map((sub) => {
+            const selected = editTask.trim().toLowerCase() === sub.trim().toLowerCase();
+            return (
+              <button
+                key={sub}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                className={`tk-subcat-box ${selected ? 'is-selected' : ''}`}
+                onClick={() => setEditTask(selected ? '' : sub)}
+              >
+                {selected && <Check size={12} strokeWidth={2.75} className="tk-subcat-check" />}
+                <span className="tk-subcat-box-text">{sub}</span>
+              </button>
+            );
+          })}
+          {onAddSubcategory && !editAddingSubcat && (
+            <button
+              type="button"
+              className="tk-subcat-box is-add"
+              onClick={() => {
+                setEditAddingSubcat(true);
+                setEditNewSubcat('');
+              }}
+            >
+              <span>+ New</span>
+            </button>
+          )}
+        </div>
+        {editAddingSubcat && onAddSubcategory && (
+          <div className="tk-new-cat-row">
+            <input
+              type="text"
+              className="tk-input tk-new-cat-input"
+              placeholder={`New task for ${editCategory}…`}
+              value={editNewSubcat}
+              onChange={(e) => setEditNewSubcat(e.target.value)}
+              autoFocus
+            />
+            <button
+              type="button"
+              className="tk-new-cat-save"
+              disabled={!editNewSubcat.trim()}
+              onClick={() => {
+                const added = onAddSubcategory(editCategory, editNewSubcat);
+                if (added) {
+                  setEditTask(added);
+                  setEditAddingSubcat(false);
+                  setEditNewSubcat('');
+                }
+              }}
+            >
+              Add
+            </button>
+            <button
+              type="button"
+              className="tk-new-cat-cancel"
+              onClick={() => {
+                setEditAddingSubcat(false);
+                setEditNewSubcat('');
+              }}
+              aria-label="Cancel"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
         <textarea
           className="tt-textarea tt-textarea-sm"
           value={editNotes}

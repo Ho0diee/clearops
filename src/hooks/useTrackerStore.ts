@@ -273,6 +273,21 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     ? raw.ideaProjects.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
     : [];
 
+  const categorySubcategories: Record<string, string[]> = {};
+  if (raw.categorySubcategories && typeof raw.categorySubcategories === 'object') {
+    for (const [k, list] of Object.entries(raw.categorySubcategories)) {
+      const catKey = k.trim().toLowerCase();
+      if (catKey && Array.isArray(list)) {
+        const cleaned = list
+          .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+          .map((v) => v.trim());
+        if (cleaned.length > 0) {
+          categorySubcategories[catKey] = cleaned;
+        }
+      }
+    }
+  }
+
   const dismissedSeriesDates: Record<string, string[]> = {};
   if (raw.dismissedSeriesDates && typeof raw.dismissedSeriesDates === 'object') {
     for (const [d, list] of Object.entries(raw.dismissedSeriesDates)) {
@@ -323,6 +338,7 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     ideaProjects,
     goalGroupColors,
     categoryColors,
+    categorySubcategories,
     dismissedSeriesDates,
     morningReminders,
     updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : 0,
@@ -2377,6 +2393,32 @@ export function useTrackerStore() {
     [updateState]
   );
 
+  const addSubcategory = useCallback(
+    (category: string, rawName: string): string | null => {
+      const catKey = category.trim().toLowerCase();
+      const trimmed = rawName.trim();
+      if (!catKey || !trimmed) return null;
+      const nowMs = Date.now();
+      updateState((prev) => {
+        const existingMap = prev.categorySubcategories || {};
+        const currentList = existingMap[catKey] || [];
+        if (currentList.some((s) => s.trim().toLowerCase() === trimmed.toLowerCase())) {
+          return prev;
+        }
+        return {
+          ...prev,
+          categorySubcategories: {
+            ...existingMap,
+            [catKey]: [trimmed, ...currentList],
+          },
+          updatedAtMs: Math.max(nowMs, (prev.updatedAtMs || 0) + 1),
+        };
+      }, true);
+      return trimmed;
+    },
+    [updateState]
+  );
+
   const addCategory = useCallback(
     async (
       rawName: string
@@ -3125,6 +3167,7 @@ export function useTrackerStore() {
     renameSubcategory,
     setCategoryColor,
     addCategory,
+    addSubcategory,
     updateMorningReminders,
     refreshCategories,
     syncDateToDataSheet,

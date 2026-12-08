@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Pencil, Play, Plus, Square, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Pencil, Play, Plus, Square, X } from 'lucide-react';
 import { AutoGrowInput } from './AutoGrowInput';
 import type { ActiveSession, TimeEntry } from '../types/tracker';
-import { findTaskUmbrellaSuggestions } from '../utils/taskSuggestions';
+import { getSubcategoriesForCategory } from '../utils/defaultSubcategories';
 import {
   formatCleanDate,
   formatHms,
@@ -16,6 +16,7 @@ import {
 interface TrackPageProps {
   active: ActiveSession;
   categories: string[];
+  categorySubcategories?: Record<string, string[]>;
   entries: TimeEntry[];
   onStart: (category: string, task: string, notes: string) => void;
   onStop: () => void;
@@ -28,6 +29,7 @@ interface TrackPageProps {
     syncedToSheet?: boolean;
     error?: string;
   }>;
+  onAddSubcategory: (category: string, name: string) => string | null;
 }
 
 const NUDGE_MINUTES = [-30, -15, -10, -5, 5] as const;
@@ -56,6 +58,7 @@ function getLocalTimeMsForDate(nowMs: number, hours: number, minutes: number): n
 export const TrackPage: React.FC<TrackPageProps> = ({
   active,
   categories,
+  categorySubcategories,
   entries,
   onStart,
   onStop,
@@ -63,6 +66,7 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   onResetToIdle,
   onAdjustActiveBoundary,
   onAddCategory,
+  onAddSubcategory,
 }) => {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [dayClockMode, setDayClockMode] = useState<DayClockMode>(() => loadDayClockMode());
@@ -74,17 +78,14 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [addingCategoryBusy, setAddingCategoryBusy] = useState(false);
+  const [isAddingSubcat, setIsAddingSubcat] = useState(false);
+  const [newSubcatName, setNewSubcatName] = useState('');
   const [categoryFeedback, setCategoryFeedback] = useState<{
     kind: 'ok' | 'warn';
     text: string;
   } | null>(null);
-  const taskInputRef = useRef<HTMLTextAreaElement | null>(null);
   const formAnchorRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
-
-  const alignFormViewport = useCallback(() => {
-    // Centering is handled once in App.tsx after the iOS keyboard finishes animating.
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -170,10 +171,21 @@ export const TrackPage: React.FC<TrackPageProps> = ({
       ? [currentCategory, ...categories]
       : categories;
 
-  const taskSuggestions = useMemo(
-    () => findTaskUmbrellaSuggestions(currentTask, entries, 3),
-    [currentTask, entries]
-  );
+  const lockedSubcategories = useMemo(() => {
+    const list = getSubcategoriesForCategory(
+      currentCategory,
+      categorySubcategories,
+      entries
+    );
+    const trimmedCurrent = currentTask.trim();
+    if (
+      trimmedCurrent &&
+      !list.some((s) => s.toLowerCase() === trimmedCurrent.toLowerCase())
+    ) {
+      return [trimmedCurrent, ...list];
+    }
+    return list;
+  }, [currentCategory, categorySubcategories, entries, currentTask]);
 
   const activeBoundaryMs =
     active.mode === 'running'
@@ -267,11 +279,7 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   }
 
   const focusTaskInput = () => {
-    window.requestAnimationFrame(() => {
-      window.setTimeout(() => {
-        taskInputRef.current?.focus();
-      }, 20);
-    });
+    // Task is now a locked subcategory box picker; no keyboard auto-open needed.
   };
 
   const handlePrimaryAction = () => {
@@ -290,11 +298,30 @@ export const TrackPage: React.FC<TrackPageProps> = ({
   };
 
   const handleCategoryChange = (value: string) => {
+    const allowed = getSubcategoriesForCategory(value, categorySubcategories, entries);
+    const keepsTask =
+      currentTask.trim().length > 0 &&
+      allowed.some((s) => s.toLowerCase() === currentTask.trim().toLowerCase());
+    const nextTask = keepsTask ? currentTask : '';
+    setIsAddingSubcat(false);
+    setNewSubcatName('');
+
     if (active.mode === 'idle') {
       setIdleCategory(value);
+      if (!keepsTask) setIdleTask('');
       return;
     }
-    onUpdateActiveFields({ category: value });
+    onUpdateActiveFields({ category: value, task: nextTask });
+  };
+
+  const handleSubmitNewSubcat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const added = onAddSubcategory(currentCategory, newSubcatName);
+    if (added) {
+      handleTaskChange(added);
+      setNewSubcatName('');
+      setIsAddingSubcat(false);
+    }
   };
 
   useEffect(() => {
@@ -536,7 +563,6 @@ export const TrackPage: React.FC<TrackPageProps> = ({
                 id="tt-category-select"
                 className="tk-select"
                 value={currentCategory}
-                onFocus={alignFormViewport}
                 onChange={(e) => handleCategoryChange(e.target.value)}
               >
                 {selectOptions.map((cat) => (
@@ -560,44 +586,93 @@ export const TrackPage: React.FC<TrackPageProps> = ({
         </div>
 
         <div ref={formAnchorRef} className="tk-field">
-          <label className="tk-label" htmlFor="tt-exact-task">
-            {active.mode === 'negative' ? 'Next task' : 'Task'}
-          </label>
-          <AutoGrowInput
-            ref={taskInputRef}
-            id="tt-exact-task"
-            className={`tk-input tk-task-autogrow ${active.mode === 'negative' ? 'is-prompt' : ''}`.trim()}
-            placeholder={
-              active.mode === 'negative' ? 'What are you switching to?' : 'What are you working on?'
-            }
-            value={currentTask}
-            onFocus={alignFormViewport}
-            onChange={handleTaskChange}
-          />
+          <div className="tk-label-row">
+            <span className="tk-label">
+              {active.mode === 'negative' ? 'Next task' : 'Task'}
+            </span>
+            {!isAddingSubcat && (
+              <button
+                type="button"
+                className="tk-add-cat-btn"
+                onClick={() => {
+                  setIsAddingSubcat(true);
+                  setNewSubcatName('');
+                }}
+                aria-label={`Add new task to ${currentCategory}`}
+                title={`Add new task to ${currentCategory}`}
+              >
+                <Plus size={14} strokeWidth={2.5} />
+              </button>
+            )}
+          </div>
 
-          {taskSuggestions.length > 0 && (
-            <div className="tk-suggest" aria-live="polite">
-              {taskSuggestions.map((s) => (
-                <button
-                  key={s.task}
-                  type="button"
-                  className="tk-chip"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    handleTaskChange(s.task);
-                  }}
-                  onClick={(e) => {
-                    if (e.detail === 0) {
-                      handleTaskChange(s.task);
-                    }
-                  }}
-                >
-                  <span className="tk-chip-text">{s.task}</span>
-                  <span className="tk-chip-count">{s.count}</span>
-                </button>
-              ))}
-            </div>
+          {isAddingSubcat && (
+            <form className="tk-new-cat-row" onSubmit={handleSubmitNewSubcat}>
+              <input
+                type="text"
+                className="tk-input tk-new-cat-input"
+                placeholder={`New task for ${currentCategory}…`}
+                value={newSubcatName}
+                onChange={(e) => setNewSubcatName(e.target.value)}
+                autoFocus
+                maxLength={100}
+                aria-label="New subcategory name"
+              />
+              <button
+                type="submit"
+                className="tk-new-cat-save"
+                disabled={!newSubcatName.trim()}
+              >
+                Add
+              </button>
+              <button
+                type="button"
+                className="tk-new-cat-cancel"
+                onClick={() => {
+                  setIsAddingSubcat(false);
+                  setNewSubcatName('');
+                }}
+                aria-label="Cancel adding task"
+              >
+                <X size={16} />
+              </button>
+            </form>
           )}
+
+          <div
+            className={`tk-subcat-grid ${active.mode === 'negative' && !currentTask ? 'is-prompt' : ''}`}
+            role="radiogroup"
+            aria-label={`Tasks for ${currentCategory}`}
+          >
+            {lockedSubcategories.map((sub) => {
+              const selected =
+                currentTask.trim().toLowerCase() === sub.trim().toLowerCase();
+              return (
+                <button
+                  key={sub}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={`tk-subcat-box ${selected ? 'is-selected' : ''}`}
+                  onClick={() => handleTaskChange(selected ? '' : sub)}
+                >
+                  {selected && <Check size={13} strokeWidth={2.75} className="tk-subcat-check" />}
+                  <span className="tk-subcat-box-text">{sub}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              className="tk-subcat-box is-add"
+              onClick={() => {
+                setIsAddingSubcat(true);
+                setNewSubcatName('');
+              }}
+            >
+              <Plus size={13} strokeWidth={2.5} />
+              <span>New</span>
+            </button>
+          </div>
         </div>
 
         <div className="tk-field">

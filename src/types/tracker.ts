@@ -118,6 +118,7 @@ export interface TrackerState {
   ideaProjects?: string[];
   goalGroupColors: Record<string, string>;
   categoryColors: Record<string, string>;
+  categorySubcategories?: Record<string, string[]>;
   dismissedSeriesDates?: Record<string, string[]>;
   morningReminders: MorningReminderSettings;
   updatedAtMs: number;

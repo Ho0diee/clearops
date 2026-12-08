@@ -5503,3 +5503,69 @@ html.is-dark-screen {
   font-weight: 600;
   cursor: pointer;
 }
+
+/* Locked per-category subcategory box picker */
+.tk-subcat-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 2px 0;
+}
+
+.tk-subcat-grid.is-prompt {
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.05);
+}
+
+.tk-subcat-grid.is-compact {
+  gap: 6px;
+}
+
+.tk-subcat-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--d-line-strong);
+  background: var(--d-surface-2);
+  color: var(--d-ink-2);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.tk-subcat-box:active {
+  transform: scale(0.98);
+}
+
+.tk-subcat-box.is-selected {
+  border-color: var(--d-accent);
+  background: var(--d-accent-soft);
+  color: var(--d-accent-ink);
+  font-weight: 650;
+}
+
+.tk-subcat-box.is-add {
+  border-style: dashed;
+  background: transparent;
+  color: var(--d-ink-3);
+}
+
+.tk-subcat-check {
+  flex-shrink: 0;
+  color: var(--d-accent-ink);
+}
+
+.tk-subcat-box-text {
+  overflow-wrap: anywhere;
+}
