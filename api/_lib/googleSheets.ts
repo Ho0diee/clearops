@@ -484,12 +484,12 @@ export async function syncAdcgWorkedHoursToSheet(params: {
     return { synced: false, hours: 0 };
   }
 
-  // Only count completed ADCG entries (exclude live "In progress" row)
-  const adcgEntries = params.entries.filter(
-    (e) =>
-      e.category.trim().toLowerCase() === 'adcg' &&
-      e.endTime.trim().toLowerCase() !== 'live'
-  );
+  // Only count completed ADCG / Alan Day entries (exclude live "In progress" row)
+  const adcgEntries = params.entries.filter((e) => {
+    const cat = e.category.trim().toLowerCase();
+    const isAdcg = cat === 'adcg' || cat === 'alan day' || cat.startsWith('alan day ');
+    return isAdcg && e.endTime.trim().toLowerCase() !== 'live';
+  });
 
   let totalHours = 0;
   const ranges: string[] = [];
