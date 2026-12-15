@@ -1,3 +1,4 @@
+import { requireOwner } from '../_lib/intuitionOwnerSession.js';
 import { send } from '@vercel/queue';
 import { buildPushCorsHeaders } from '../_lib/pushServer.js';
 
@@ -16,6 +17,8 @@ export async function OPTIONS(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const accessError = requireOwner(request);
+  if (accessError) return accessError;
   const headers = buildPushCorsHeaders(request);
   try {
     const body = (await request.json()) as { items?: ScheduleGoalInput[] };

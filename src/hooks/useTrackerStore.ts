@@ -667,7 +667,7 @@ export function useTrackerStore() {
     lastCloudPullMsRef.current = Date.now();
     try {
       const resp = await fetch('/api/timelog', { cache: 'no-store' });
-      if (!resp.ok) return;
+      if (!resp.ok) return false;
       const data = (await resp.json()) as { ok?: boolean; state?: Partial<TrackerState> | null };
       if (data.ok && data.state) {
         const migratedRemote = migrateTrackerState(data.state);
@@ -677,8 +677,9 @@ export function useTrackerStore() {
           setState(migratedRemote);
         }
       }
+      return data.ok === true;
     } catch {
-      /* offline */
+      return false;
     }
   }, []);
 
@@ -1411,10 +1412,10 @@ export function useTrackerStore() {
   );
 
   const addDayGoals = useCallback(
-    (
+    async (
       dateIso: string,
       inputs: DayGoalInput[]
-    ): number => {
+    ): Promise<number> => {
       if (!isGoalInboxDate(dateIso)) return 0;
       const incoming = inputs.flatMap((item) =>
         typeof item === 'object' && typeof item.sourceId === 'string'
@@ -1422,6 +1423,9 @@ export function useTrackerStore() {
           : []
       );
       if (incoming.length) {
+        // Never publish an import built on stale device data if the owner cloud
+        // state could not be reached. A later automatic retry will import it.
+        if (!(await pullFromCloud())) throw new Error('Intuition could not refresh your saved goals.');
         const imported = applySheetInboxGoals(stateRef.current, dateIso, incoming, Date.now());
         if (imported.added) updateState(() => imported.state, true);
         return imported.added;
@@ -1465,7 +1469,7 @@ export function useTrackerStore() {
       scheduleSheetSync(dateIso, 0);
       return cleaned.length;
     },
-    [scheduleSheetSync, updateState]
+    [pullFromCloud, scheduleSheetSync, updateState]
   );
 
   const toggleDayGoal = useCallback(

@@ -1,3 +1,4 @@
+import { ownerModeEnabled } from '../_lib/intuitionOwnerSession.js';
 import { handleSchedule } from '@vercel/schedules';
 import {
   evaluateMorningPushTriggers,
@@ -21,7 +22,11 @@ export const POST = handleSchedule(async (metadata) => {
     timezone,
     reminders: trackerState?.morningReminders,
     morningNotes: trackerState?.morningNotes,
-    dayGoals: trackerState?.dayGoals,
+    dayGoals: trackerState?.dayGoals && ownerModeEnabled()
+      ? Object.fromEntries(Object.entries(trackerState.dayGoals).map(([date, goals]) => [
+          date, goals.filter((goal) => !goal.id.startsWith('sheet-inbox:')),
+        ]))
+      : trackerState?.dayGoals,
     sentLog: sentStore.sent,
   });
 

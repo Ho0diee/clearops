@@ -462,9 +462,9 @@ export const WeekGoalsPage: React.FC<WeekGoalsPageProps> = ({
         <div className="wg-sync-banner">
           <div className="wg-sync-banner-text">
             <CloudOff size={15} />
-            <span>Connect Google Docs to auto-sync tabs &amp; edits</span>
+            <span>Sign in from the Day screen to sync Google Docs</span>
           </div>
-          <a className="wg-sync-banner-btn" href="/api/schoolwork/oauth?action=start">
+          <a className="wg-sync-banner-btn" href="/?tab=goals">
             Connect
           </a>
         </div>

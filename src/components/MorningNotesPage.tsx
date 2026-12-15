@@ -9,7 +9,6 @@ import {
   ChevronUp,
   Flag,
   FolderPlus,
-  Download,
   GripVertical,
   History,
   Lightbulb,
@@ -84,7 +83,7 @@ interface MorningNotesPageProps {
   morningNotes: Record<string, string>;
   dayGoals: Record<string, DayGoalItem[]>;
   onChangeNote: (dateIso: string, text: string) => void;
-  onAddDayGoals: (dateIso: string, items: DayGoalInput[]) => number;
+  onAddDayGoals: (dateIso: string, items: DayGoalInput[]) => Promise<number>;
   onToggleDayGoal: (dateIso: string, goalId: string) => void;
   onUpdateDayGoalText: (
     dateIso: string,
@@ -397,48 +396,117 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
     savePersistedSelectedDate('timetrack_goals_selected_date_v1', selectedDate);
   }, [selectedDate]);
 
-  const sheetInboxKey = useRef('');
-  const sheetInboxBusy = useRef(false);
-  const [sheetInboxOpen, setSheetInboxOpen] = useState(false);
-  const [sheetInboxKeyDraft, setSheetInboxKeyDraft] = useState('');
   const [sheetInboxStatus, setSheetInboxStatus] = useState('');
+  const [ownerPrompt, setOwnerPrompt] = useState<{ start: string; matchCode: string } | null>(null);
+  const [ownerPending, setOwnerPending] = useState(false);
+  const sheetDayGoals = useRef(dayGoals);
+  sheetDayGoals.current = dayGoals;
 
-  async function importSheetGoals(key: string) {
-    if (!key || sheetInboxBusy.current) return;
-    const date = selectedDate;
-    sheetInboxBusy.current = true;
-    setSheetInboxStatus('Checking the Goal Inbox…');
-    try {
-      const response = await fetch('/api/sheet-goal-inbox?date=' + encodeURIComponent(date), {
-        headers: { Authorization: 'Bearer ' + key },
-        cache: 'no-store',
-        signal: AbortSignal.timeout(12000),
-      });
-      const payload = (await response.json()) as { error?: string; goals?: SheetInboxGoal[] };
-      if (!response.ok || !Array.isArray(payload.goals)) {
-        if (response.status === 401) {
-          sheetInboxKey.current = '';
-          setSheetInboxOpen(true);
+  useEffect(() => {
+    const controller = new AbortController();
+    let running = false;
+    let promptShown = false;
+    const refresh = async () => {
+      if (controller.signal.aborted || running || ownerPending || document.visibilityState === 'hidden') return;
+      running = true;
+      try {
+        const response = await fetch('/api/sheet-goal-inbox?date=' + encodeURIComponent(selectedDate), {
+          cache: 'no-store', signal: controller.signal,
+        });
+        const result = (await response.json()) as { error?: string; needsAuth?: boolean; goals?: SheetInboxGoal[] };
+        if (controller.signal.aborted) return;
+        if (result.needsAuth && !promptShown) {
+          const init = await fetch('/api/schoolwork/oauth?action=owner-init', {
+            method: 'POST', cache: 'no-store', signal: controller.signal,
+          });
+          const pair = (await init.json()) as { start?: string; matchCode?: string; error?: string };
+          if (controller.signal.aborted) return;
+          if (init.ok && pair.start && pair.matchCode && /^[A-Za-z0-9_-]{6}$/.test(pair.matchCode)) {
+            const start = new URL(pair.start, window.location.origin);
+            if (start.origin === window.location.origin && start.pathname === '/api/schoolwork/oauth'
+              && start.searchParams.get('action') === 'owner-start') {
+              setOwnerPrompt({ start: start.pathname + start.search, matchCode: pair.matchCode });
+              setSheetInboxStatus('Sign in with Google once to import Sheet goals automatically.');
+              promptShown = true;
+              return;
+            }
+          }
+          setSheetInboxStatus(pair.error || 'Google sign-in could not start.');
+          return;
         }
-        setSheetInboxStatus(payload.error || 'Could not import goals from Sheets.');
-        return;
+        if (!response.ok || !Array.isArray(result.goals)) {
+          if (!result.needsAuth && response.status !== 503) setSheetInboxStatus(result.error || 'Could not sync goals from Sheets.');
+          return;
+        }
+        promptShown = false;
+        setOwnerPrompt(null);
+        const goals = result.goals.filter((goal) => goal && typeof goal.sourceId === 'string'
+          && isGoalInboxId(goal.sourceId) && typeof goal.text === 'string'
+          && (goal.group === undefined || typeof goal.group === 'string'));
+        // Avoid fetching cloud state again when all goals already exist. The
+        // store also keeps IDs for deleted goals to prevent resurrection.
+        const existingIds = new Set((sheetDayGoals.current[selectedDate] ?? []).map((goal) => goal.id));
+        const pending = goals.filter((goal) => !existingIds.has('sheet-inbox:' + goal.sourceId));
+        if (pending.length) {
+          const added = await onAddDayGoals(selectedDate, pending);
+          if (!controller.signal.aborted && added > 0) {
+            setSheetInboxStatus(`Added ${added} ${added === 1 ? 'goal' : 'goals'} from Sheets.`);
+          }
+        }
+      } catch {
+        if (!controller.signal.aborted) setSheetInboxStatus('Could not sync goals from Sheets. Intuition will retry.');
+      } finally {
+        running = false;
       }
-      sheetInboxKey.current = key;
-      const goals = payload.goals.filter((goal) => goal && typeof goal.sourceId === 'string'
-        && isGoalInboxId(goal.sourceId) && typeof goal.text === 'string'
-        && (goal.group === undefined || typeof goal.group === 'string'));
-      const added = onAddDayGoals(date, goals);
-      setSheetInboxStatus(added
-        ? `Added ${added} ${added === 1 ? 'goal' : 'goals'} for ${date}.`
-        : `No new Sheet goals for ${date}.`);
-      setSheetInboxOpen(false);
-    } catch {
-      setSheetInboxStatus('Could not import goals from Sheets.');
-    } finally {
-      setSheetInboxKeyDraft('');
-      sheetInboxBusy.current = false;
-    }
-  }
+    };
+    void refresh();
+    const interval = window.setInterval(refresh, 60_000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [selectedDate, ownerPending, onAddDayGoals]);
+
+  useEffect(() => {
+    if (!ownerPending) return;
+    const controller = new AbortController();
+    let running = false;
+    const finish = async () => {
+      if (controller.signal.aborted || running || document.visibilityState === 'hidden') return;
+      running = true;
+      try {
+        const resp = await fetch('/api/schoolwork/oauth?action=owner-finish', {
+          method: 'POST', cache: 'no-store', signal: controller.signal,
+        });
+        const result = (await resp.json()) as { signedIn?: boolean; expired?: boolean };
+        if (controller.signal.aborted) return;
+        if (result.signedIn) window.location.replace('/?tab=goals&date=' + encodeURIComponent(selectedDate));
+        else if (result.expired) {
+          setOwnerPending(false);
+          setOwnerPrompt(null);
+          setSheetInboxStatus('Sign-in expired. Start it again from this screen.');
+        }
+      } catch {
+        // Safari can briefly interrupt requests while Google sign-in is open.
+      } finally {
+        running = false;
+      }
+    };
+    void finish();
+    const timer = window.setInterval(finish, 3000);
+    window.addEventListener('focus', finish);
+    document.addEventListener('visibilitychange', finish);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener('focus', finish);
+      document.removeEventListener('visibilitychange', finish);
+    };
+  }, [ownerPending, selectedDate]);
 
   const [composerMode, setComposerMode] = useState<ComposerMode>('none');
   const [missedModalOpen, setMissedModalOpen] = useState(false);
@@ -1974,38 +2042,25 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                   <span>Add Goal</span>
                 </button>
               </div>
-              {sheetInboxOpen ? (
-                <form className="tt-goal-composer-box" onSubmit={(event) => {
-                  event.preventDefault();
-                  void importSheetGoals(sheetInboxKeyDraft.trim());
-                }}>
-                  <label htmlFor="sheet-inbox-key">Goal Inbox key</label>
-                  <input
-                    id="sheet-inbox-key"
-                    className="tt-goal-add-input"
-                    type="password"
-                    autoComplete="off"
-                    value={sheetInboxKeyDraft}
-                    onChange={(event) => setSheetInboxKeyDraft(event.target.value)}
-                    required
-                  />
-                  <div className="tt-goal-composer-actions">
-                    <button type="button" className="tt-goal-cancel-btn" onClick={() => {
-                      setSheetInboxOpen(false);
-                      setSheetInboxKeyDraft('');
-                      setSheetInboxStatus('');
-                    }}>Cancel</button>
-                    <button type="submit" className="tt-polish-btn">Import Sheet goals</button>
-                  </div>
-                </form>
-              ) : (
-                <button type="button" className="tt-goals-missed-btn" onClick={() => {
-                  if (sheetInboxKey.current) void importSheetGoals(sheetInboxKey.current);
-                  else setSheetInboxOpen(true);
-                }}>
-                  <Download size={14} />
-                  <span>Import Sheet goals</span>
-                </button>
+              {ownerPrompt && (
+                <div className="tt-goal-composer-box">
+                  <p>Match code: <strong>{ownerPrompt.matchCode}</strong>. Nothing to type in Intuition.</p>
+                  <a
+                    className="tt-goals-missed-btn"
+                    href={ownerPrompt.start}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      setOwnerPending(true);
+                      setSheetInboxStatus('Finish Google sign-in in your browser, then return to Intuition.');
+                    }}
+                  >{ownerPending ? 'Open Google sign-in again' : 'Sign in with Google'}</a>
+                  {ownerPending && (
+                    <button type="button" className="tt-goal-cancel-btn" onClick={() => setOwnerPending(false)}>
+                      Cancel
+                    </button>
+                  )}
+                </div>
               )}
               {sheetInboxStatus && <p role="status">{sheetInboxStatus}</p>}
               {dayDiff === 0 && (

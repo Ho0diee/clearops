@@ -1,3 +1,4 @@
+import { ownerModeEnabled } from '../_lib/intuitionOwnerSession.js';
 import { handleCallback, send } from '@vercel/queue';
 import {
   readMorningSentLog,
@@ -63,6 +64,7 @@ export const POST = handleCallback<GoalReminderQueueMessage>(
     const goal = list.find((g) => g.id === goalId);
     if (
       !goal ||
+      (ownerModeEnabled() && goal.id.startsWith('sheet-inbox:')) ||
       goal.done ||
       goal.notifyAt !== notifyAt ||
       goal.notifyToken !== notifyToken

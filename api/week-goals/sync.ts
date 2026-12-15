@@ -1,3 +1,4 @@
+import { requireOwner } from '../_lib/intuitionOwnerSession.js';
 import { getGoogleAccessToken } from '../_lib/googleSheets.js';
 import {
   DEFAULT_WEEK_GOALS_DOC_ID,
@@ -30,6 +31,8 @@ export async function OPTIONS(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const accessError = requireOwner(request);
+  if (accessError) return accessError;
   const headers = buildCorsHeaders(request);
   try {
     const body = (await request.json().catch(() => ({}))) as {

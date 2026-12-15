@@ -1,3 +1,4 @@
+import { requireOwner } from './_lib/intuitionOwnerSession.js';
 import { BlobNotFoundError, get, put } from '@vercel/blob';
 import type { TimeEntry, TrackerState } from '../src/types/tracker.js';
 import { backfillMissingSeriesGroups } from '../src/utils/goalRecurrence.js';
@@ -58,6 +59,8 @@ export async function OPTIONS(request: Request): Promise<Response> {
 }
 
 export async function GET(request: Request): Promise<Response> {
+  const accessError = requireOwner(request);
+  if (accessError) return accessError;
   const headers = corsHeaders(request);
   try {
     const state = await readRemoteState();
@@ -74,6 +77,8 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const accessError = requireOwner(request);
+  if (accessError) return accessError;
   const headers = corsHeaders(request);
   try {
     const body = (await request.json()) as { state?: TrackerState };
