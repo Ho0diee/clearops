@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Flag,
   FolderPlus,
+  Download,
   GripVertical,
   History,
   Lightbulb,
@@ -28,6 +29,7 @@ import type {
   GoalRecurrence,
 } from '../types/tracker';
 import type { DeleteGoalScope } from '../utils/goalRecurrence';
+import { isGoalInboxId, type DayGoalInput, type SheetInboxGoal } from '../utils/sheetGoalInbox';
 import {
   addDaysIso,
   formatChipDay,
@@ -82,10 +84,7 @@ interface MorningNotesPageProps {
   morningNotes: Record<string, string>;
   dayGoals: Record<string, DayGoalItem[]>;
   onChangeNote: (dateIso: string, text: string) => void;
-  onAddDayGoals: (
-    dateIso: string,
-    items: Array<string | { text: string; group?: string }>,
-  ) => void;
+  onAddDayGoals: (dateIso: string, items: DayGoalInput[]) => number;
   onToggleDayGoal: (dateIso: string, goalId: string) => void;
   onUpdateDayGoalText: (
     dateIso: string,
@@ -397,6 +396,49 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
   useEffect(() => {
     savePersistedSelectedDate('timetrack_goals_selected_date_v1', selectedDate);
   }, [selectedDate]);
+
+  const sheetInboxKey = useRef('');
+  const sheetInboxBusy = useRef(false);
+  const [sheetInboxOpen, setSheetInboxOpen] = useState(false);
+  const [sheetInboxKeyDraft, setSheetInboxKeyDraft] = useState('');
+  const [sheetInboxStatus, setSheetInboxStatus] = useState('');
+
+  async function importSheetGoals(key: string) {
+    if (!key || sheetInboxBusy.current) return;
+    const date = selectedDate;
+    sheetInboxBusy.current = true;
+    setSheetInboxStatus('Checking the Goal Inbox…');
+    try {
+      const response = await fetch('/api/sheet-goal-inbox?date=' + encodeURIComponent(date), {
+        headers: { Authorization: 'Bearer ' + key },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(12000),
+      });
+      const payload = (await response.json()) as { error?: string; goals?: SheetInboxGoal[] };
+      if (!response.ok || !Array.isArray(payload.goals)) {
+        if (response.status === 401) {
+          sheetInboxKey.current = '';
+          setSheetInboxOpen(true);
+        }
+        setSheetInboxStatus(payload.error || 'Could not import goals from Sheets.');
+        return;
+      }
+      sheetInboxKey.current = key;
+      const goals = payload.goals.filter((goal) => goal && typeof goal.sourceId === 'string'
+        && isGoalInboxId(goal.sourceId) && typeof goal.text === 'string'
+        && (goal.group === undefined || typeof goal.group === 'string'));
+      const added = onAddDayGoals(date, goals);
+      setSheetInboxStatus(added
+        ? `Added ${added} ${added === 1 ? 'goal' : 'goals'} for ${date}.`
+        : `No new Sheet goals for ${date}.`);
+      setSheetInboxOpen(false);
+    } catch {
+      setSheetInboxStatus('Could not import goals from Sheets.');
+    } finally {
+      setSheetInboxKeyDraft('');
+      sheetInboxBusy.current = false;
+    }
+  }
 
   const [composerMode, setComposerMode] = useState<ComposerMode>('none');
   const [missedModalOpen, setMissedModalOpen] = useState(false);
@@ -1932,6 +1974,40 @@ export const MorningNotesPage: React.FC<MorningNotesPageProps> = ({
                   <span>Add Goal</span>
                 </button>
               </div>
+              {sheetInboxOpen ? (
+                <form className="tt-goal-composer-box" onSubmit={(event) => {
+                  event.preventDefault();
+                  void importSheetGoals(sheetInboxKeyDraft.trim());
+                }}>
+                  <label htmlFor="sheet-inbox-key">Goal Inbox key</label>
+                  <input
+                    id="sheet-inbox-key"
+                    className="tt-goal-add-input"
+                    type="password"
+                    autoComplete="off"
+                    value={sheetInboxKeyDraft}
+                    onChange={(event) => setSheetInboxKeyDraft(event.target.value)}
+                    required
+                  />
+                  <div className="tt-goal-composer-actions">
+                    <button type="button" className="tt-goal-cancel-btn" onClick={() => {
+                      setSheetInboxOpen(false);
+                      setSheetInboxKeyDraft('');
+                      setSheetInboxStatus('');
+                    }}>Cancel</button>
+                    <button type="submit" className="tt-polish-btn">Import Sheet goals</button>
+                  </div>
+                </form>
+              ) : (
+                <button type="button" className="tt-goals-missed-btn" onClick={() => {
+                  if (sheetInboxKey.current) void importSheetGoals(sheetInboxKey.current);
+                  else setSheetInboxOpen(true);
+                }}>
+                  <Download size={14} />
+                  <span>Import Sheet goals</span>
+                </button>
+              )}
+              {sheetInboxStatus && <p role="status">{sheetInboxStatus}</p>}
               {dayDiff === 0 && (
                 <button
                   type="button"

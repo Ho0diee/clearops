@@ -112,6 +112,7 @@ export interface TrackerState {
   active: ActiveSession;
   morningNotes: Record<string, string>;
   dayGoals: Record<string, DayGoalItem[]>;
+  sheetInboxIds?: Record<string, string[]>;
   weekGoals?: WeekGoalPage[];
   ignoredWeekDocTabIds?: string[];
   ideas?: IdeaItem[];
