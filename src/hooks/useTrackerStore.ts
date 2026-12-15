@@ -34,6 +34,7 @@ import {
   getNextSundayIso,
 } from '../utils/time.js';
 import { syncIosLiveActivity } from '../utils/iosLiveActivity.js';
+import { applySheetInboxGoals, isGoalInboxDate, isGoalInboxId, type DayGoalInput } from '../utils/sheetGoalInbox.js';
 
 const STORAGE_KEY = 'timetrack_state_v1';
 const WEEKDAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -300,6 +301,16 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     }
   }
 
+  const sheetInboxIds: Record<string, string[]> = {};
+  if (raw.sheetInboxIds && typeof raw.sheetInboxIds === 'object') {
+    for (const [date, ids] of Object.entries(raw.sheetInboxIds)) {
+      if (isGoalInboxDate(date) && Array.isArray(ids)) {
+        const valid = ids.filter((id): id is string => typeof id === 'string' && isGoalInboxId(id));
+        if (valid.length) sheetInboxIds[date] = [...new Set(valid)];
+      }
+    }
+  }
+
   const rawRem = raw.morningReminders;
   const morningReminders: MorningReminderSettings = {
     nightTime:
@@ -332,6 +343,7 @@ function migrateTrackerState(raw: Partial<TrackerState> | null | undefined): Tra
     active,
     morningNotes,
     dayGoals: backfillMissingSeriesGroups(dayGoals),
+    sheetInboxIds,
     weekGoals,
     ignoredWeekDocTabIds,
     ideas,
@@ -1401,9 +1413,19 @@ export function useTrackerStore() {
   const addDayGoals = useCallback(
     (
       dateIso: string,
-      inputs: Array<string | { text: string; group?: string }>
-    ) => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return;
+      inputs: DayGoalInput[]
+    ): number => {
+      if (!isGoalInboxDate(dateIso)) return 0;
+      const incoming = inputs.flatMap((item) =>
+        typeof item === 'object' && typeof item.sourceId === 'string'
+          ? [{ sourceId: item.sourceId, text: item.text, group: item.group }]
+          : []
+      );
+      if (incoming.length) {
+        const imported = applySheetInboxGoals(stateRef.current, dateIso, incoming, Date.now());
+        if (imported.added) updateState(() => imported.state, true);
+        return imported.added;
+      }
       const cleaned = inputs
         .map((item) =>
           typeof item === 'string'
@@ -1417,7 +1439,7 @@ export function useTrackerStore() {
               }
         )
         .filter((item) => item.text.length > 0);
-      if (cleaned.length === 0) return;
+      if (cleaned.length === 0) return 0;
       const nowMs = Date.now();
       updateState(
         (prev) => {
@@ -1441,6 +1463,7 @@ export function useTrackerStore() {
         true
       );
       scheduleSheetSync(dateIso, 0);
+      return cleaned.length;
     },
     [scheduleSheetSync, updateState]
   );
