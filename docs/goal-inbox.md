@@ -1,10 +1,15 @@
-# Import Day Goals from Google Sheets
+# Automatic Day Goals from Google Sheets
 
-The dated sheets are exports. Put new to-dos in a separate tab so the existing export won't erase them.
+The dated sheets are exports. Put new to-dos in a separate tab so the current export won't erase them.
 
-1. In the Intuition data spreadsheet, add a tab named `Goal Inbox`. Put these headers in A1:D1: `Date`, `Task`, `Group`, `ID`.
-2. Format Date and ID as plain text. Enter dates as `YYYY-MM-DD` for the day shown in Intuition. Add one task per row, with an optional group and a unique, stable ID such as `dec15-resource-check`. Use a new ID for a distinct task; reusing an ID on the same date does not create a second goal. The importer reads rows 2–1001.
-3. In the environment hosting Intuition's existing Google Sheets API, configure the private server variable `INTUITION_GOAL_INBOX_KEY` with a random value at least 32 characters long (for example, generate one locally with `openssl rand -hex 32`). Do not put it in a `VITE_` variable, Git, the spreadsheet, or a chat. Enable it only on a trusted deployment with the existing Sheets connection. Keep the spreadsheet private.
-4. In Intuition, select the desired date on the Day screen and choose **Import Sheet goals**. Enter the key directly in the app. The key is kept only while that screen is open. Use the button again after adding more rows; the import is on demand, not background polling. It never writes time entries. A deleted imported task is not re-added by another import of the same row and ID.
+1. In the private Intuition data spreadsheet, use a tab named `Goal Inbox` with headers `Date`, `Task`, `Group`, and `ID`. Format Date and ID as plain text. Use `YYYY-MM-DD`, one task per row, an optional group, and a unique stable ID (for example `dec15-resource-check`). Use a different ID for a different task.
+2. On the Day screen, tap **Sign in with Google**. Continue only if the browser's match code agrees with the one shown in Intuition. Use the Google account that owns the spreadsheet and allow Google Sheets access. Return to the app. No app key or code is typed.
+3. Open the date you want. Intuition imports automatically when the Day screen opens, returns to the foreground, or refreshes while visible. It doesn't add the same row twice, edit other days, or record time. Spreadsheet editors can add rows without signing in to Intuition.
 
-For a setup check, write one uniquely named task via the Sheets connector (not by typing into the sheet), and import its date twice. Expect one new goal on the first import and zero on the second. No new entry should appear on the time tracker. Do this in a test deployment or with a non-sensitive test goal before relying on the feature.
+## Deployment
+
+- Configure `INTUITION_OWNER_GOOGLE_EMAIL` in Production with the owner's exact Google account. Retain `INTUITION_GOAL_INBOX_KEY` only as the server-side cookie signing secret; it is never sent to or entered in the app. The existing Google OAuth web client needs the registered `https://airbnb710.com/api/schoolwork/oauth` callback and managed private Blob storage. No settings outside the ClearOps project are required.
+- Owner sign-in also gates private cloud tracker, Google sync, and subscription endpoints on the custom domain. Existing local entries stay in place. Other devices sign in separately; sessions are renewed by signing in after 30 days or after cookies are cleared. Imported goal titles are not included in the existing shared push notification stream.
+- On the iPhone, the Google consent flow opens the system browser, not the embedded app browser. A short-lived device transaction binds the approval to the initiating Intuition screen. The final OAuth code, Google tokens, and server signing key never pass through the Day screen.
+
+Before relying on the feature, write a test goal through the Sheets API or connector, open its intended local date after sign-in, and reload twice. Check that there is one task, that existing entries are unchanged, and that a signed-out browser cannot read the inbox or cloud tracker.

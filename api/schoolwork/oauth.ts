@@ -1,4 +1,6 @@
 import { loadGoogleAuthState, saveGoogleAuthState } from '../_lib/googleSheets.js';
+import { ownerModeEnabled } from '../_lib/intuitionOwnerSession.js';
+import { handleOwnerGoogleGet, handleOwnerGooglePost } from '../_lib/intuitionOwnerGoogle.js';
 
 function getRedirectUri(request: Request): string {
   const url = new URL(request.url);
@@ -6,6 +8,7 @@ function getRedirectUri(request: Request): string {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  if (ownerModeEnabled()) return handleOwnerGooglePost(request);
   try {
     const body = (await request.json().catch(() => ({}))) as {
       action?: string;
@@ -31,6 +34,7 @@ export async function POST(request: Request): Promise<Response> {
 }
 
 export async function GET(request: Request): Promise<Response> {
+  if (ownerModeEnabled()) return handleOwnerGoogleGet(request);
   const url = new URL(request.url);
   const action = url.searchParams.get('action');
   const code = url.searchParams.get('code');

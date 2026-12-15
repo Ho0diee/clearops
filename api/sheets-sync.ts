@@ -1,3 +1,4 @@
+import { requireOwner } from './_lib/intuitionOwnerSession.js';
 import {
   DEFAULT_CATEGORIES_SHEET_URL,
   DEFAULT_DATA_SHEET_ID,
@@ -43,6 +44,8 @@ export async function OPTIONS(request: Request): Promise<Response> {
 }
 
 export async function GET(request: Request): Promise<Response> {
+  const accessError = requireOwner(request);
+  if (accessError) return accessError;
   const headers = corsHeaders(request);
   try {
     const auth = await loadGoogleAuthState();
@@ -69,6 +72,8 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const accessError = requireOwner(request);
+  if (accessError) return accessError;
   const headers = corsHeaders(request);
   try {
     const body = (await request.json()) as {

@@ -4,7 +4,7 @@ import { createGoalInboxHandler } from '../api/sheet-goal-inbox.js';
 import { isGoalInboxDate, parseSheetGoalInbox, applySheetInboxGoals } from '../src/utils/sheetGoalInbox.js';
 import { DEFAULT_DATA_SHEET_URL, DEFAULT_CATEGORIES_SHEET_URL, DEFAULT_MORNING_REMINDERS, type TimeEntry, type ActiveSession, type TrackerState } from '../src/types/tracker.js';
 
-const key = 'test-fixture-key-do-not-use-in-production-2026';
+const ownerCookie = '__Host-intuition-owner=owner-fixture';
 const date = '2026-12-15';
 // A Sheets API-shaped response, with RAW connector-written text dates.
 const values = [
@@ -55,7 +55,8 @@ test('protects the private sheet and only reads the fixed tab after authorizatio
   const calls: URL[] = [];
   let tokenReads = 0;
   const get = createGoalInboxHandler({
-    readKey: () => key,
+    authorize: (request) => request.headers.get('cookie') === ownerCookie
+      ? null : Response.json({ needsAuth: true }, { status: 401 }),
     readGoogleToken: async () => { tokenReads++; return 'fixture-google-token'; },
     fetchValues: async (input, init) => {
       calls.push(new URL(String(input)));
@@ -66,12 +67,12 @@ test('protects the private sheet and only reads the fixed tab after authorizatio
   const url = 'https://fixture.invalid/api/sheet-goal-inbox?date=2026-12-15&spreadsheetId=untrusted';
   assert.equal((await get(new Request(url))).status, 401);
   assert.equal((await get(new Request(url.replace(date, '2026-02-30'), {
-    headers: { Authorization: 'Bearer ' + key },
+    headers: { Cookie: ownerCookie },
   }))).status, 400);
   assert.equal(tokenReads, 0);
-  const response = await get(new Request(url, { headers: { Authorization: 'Bearer ' + key } }));
+  const response = await get(new Request(url, { headers: { Cookie: ownerCookie } }));
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
   assert.equal(calls.length, 1);
   assert.match(decodeURIComponent(calls[0].pathname), /\/values\/'Goal Inbox'!A1:D1001$/);
   assert.ok(!calls[0].href.includes('untrusted'));

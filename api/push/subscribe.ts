@@ -1,3 +1,4 @@
+import { requireOwner } from '../_lib/intuitionOwnerSession.js';
 import {
   buildPushCorsHeaders,
   getOrCreateVapidKeys,
@@ -12,6 +13,8 @@ export async function OPTIONS(request: Request): Promise<Response> {
 }
 
 export async function GET(request: Request): Promise<Response> {
+  const accessError = requireOwner(request);
+  if (accessError) return accessError;
   const headers = buildPushCorsHeaders(request);
   try {
     const [vapid, store] = await Promise.all([
@@ -53,6 +56,8 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const accessError = requireOwner(request);
+  if (accessError) return accessError;
   const headers = buildPushCorsHeaders(request);
   try {
     const body = (await request.json()) as {
@@ -106,6 +111,8 @@ export async function POST(request: Request): Promise<Response> {
 }
 
 export async function DELETE(request: Request): Promise<Response> {
+  const accessError = requireOwner(request);
+  if (accessError) return accessError;
   const headers = buildPushCorsHeaders(request);
   try {
     const body = (await request.json().catch(() => ({}))) as { endpoint?: string };

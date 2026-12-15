@@ -1,3 +1,4 @@
+import { requireOwner } from './_lib/intuitionOwnerSession.js';
 import { DEFAULT_CATEGORIES_SHEET_URL } from '../src/types/tracker.js';
 import {
   appendCategoryViaSheetsApi,
@@ -118,6 +119,8 @@ export async function OPTIONS(request: Request): Promise<Response> {
 }
 
 export async function GET(request: Request): Promise<Response> {
+  const accessError = requireOwner(request);
+  if (accessError) return accessError;
   const headers = corsHeaders(request);
   try {
     const reqUrl = new URL(request.url);
@@ -217,6 +220,8 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const accessError = requireOwner(request);
+  if (accessError) return accessError;
   const headers = corsHeaders(request);
   try {
     const body = (await request.json().catch(() => ({}))) as {
